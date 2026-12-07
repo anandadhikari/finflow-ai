@@ -1,0 +1,44 @@
+# Build output
+target/
+dependency-reduced-pom.xml
+*.class
+
+# IDE / editor
+.idea/
+*.iml
+.classpath
+.project
+.settings/
+.vscode/
+out/
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Logs
+*.log
+hs_err_pid*.log
+replay_pid*.log
+
+# Environment / secrets (never commit)
+.env
+.env.*
+!.env.example
+!.env.sample
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+
+# Local tooling state
+.freebuff/
+
+# Maven wrapper cache (keep wrapper scripts, ignore cache)
+.mvn/wrapper/maven-wrapper.jar
+
+# Node (if any tooling is added later)
+node_modules/
+npm-debug.log*

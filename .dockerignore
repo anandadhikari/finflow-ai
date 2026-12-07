@@ -1,0 +1,22 @@
+# Build output other than the service jars is never copied into an image.
+**/target/*.jar.original
+**/target/classes
+**/target/test-classes
+**/target/generated-sources
+**/target/generated-test-sources
+**/target/surefire-reports
+**/target/failsafe-reports
+**/target/maven-status
+**/target/maven-archiver
+**/target/site
+
+.git
+.idea
+*.iml
+docs
+infrastructure/kubernetes
+infrastructure/grafana
+infrastructure/prometheus
+infrastructure/otel
+node_modules
+*.log

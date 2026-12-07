@@ -1,0 +1,25 @@
+# One entry point: the gateway. It issues tokens today; routing to the services is still done by port, so a
+# call to /api/v1/transactions through the ingress is a 404 until routing exists. See AGENTS.md.
+#
+# kind:  kubectl apply -f https://raw.githubusercontent.com/kubernetes/ingress-nginx/main/deploy/static/provider/kind/deploy.yaml
+# minikube: minikube addons enable ingress
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: finflow
+  namespace: finflow
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: 8m
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: finflow.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: api-gateway
+                port:
+                  number: 8080
