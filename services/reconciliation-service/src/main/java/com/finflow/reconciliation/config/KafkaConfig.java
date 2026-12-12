@@ -17,6 +17,7 @@ import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.core.ProducerFactory;
+import io.micrometer.observation.ObservationRegistry;
 import org.springframework.kafka.listener.DeadLetterPublishingRecoverer;
 import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.util.backoff.FixedBackOff;
@@ -27,8 +28,9 @@ import java.util.Map;
 /**
  * Kafka wiring for the Reconciliation Service.
  *
- * <p>This service only consumes today; it still needs a producer because the error handler publishes
- * records that cannot be processed to {@code transaction-events.DLT}.
+ * <p>The service consumes {@code transaction-events} and produces {@code reconciliation-events} through its own
+ * outbox. The producer is also used by the error handler to publish unprocessable records to
+ * {@code transaction-events.DLT}.
  */
 @Configuration
 public class KafkaConfig {
@@ -38,13 +40,17 @@ public class KafkaConfig {
 
     @Bean
     public ProducerFactory<String, String> producerFactory(
-            @Value("${spring.kafka.bootstrap-servers:localhost:9092}") String bootstrapServers) {
+            @Value("${spring.kafka.bootstrap-servers:localhost:9092}") String bootstrapServers,
+            @Value("${finflow.kafka.producer-max-block-ms:5000}") long maxBlockMs) {
         Map<String, Object> properties = new HashMap<>();
         properties.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
         properties.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
         properties.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
         properties.put(ProducerConfig.ACKS_CONFIG, "all");
         properties.put(ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG, true);
+        // The outbox publisher must fail a publish within its bounded attempt budget instead of blocking a poll
+        // thread for the client's 60 s default while the broker is unreachable.
+        properties.put(ProducerConfig.MAX_BLOCK_MS_CONFIG, maxBlockMs);
         return new DefaultKafkaProducerFactory<>(properties);
     }
 
@@ -85,17 +91,30 @@ public class KafkaConfig {
 
     @Bean
     public ConcurrentKafkaListenerContainerFactory<String, String> kafkaListenerContainerFactory(
-            ConsumerFactory<String, String> consumerFactory, DefaultErrorHandler kafkaErrorHandler) {
+            ConsumerFactory<String, String> consumerFactory, DefaultErrorHandler kafkaErrorHandler,
+            ObservationRegistry observationRegistry) {
         ConcurrentKafkaListenerContainerFactory<String, String> factory =
                 new ConcurrentKafkaListenerContainerFactory<>();
         factory.setConsumerFactory(consumerFactory);
         factory.setCommonErrorHandler(kafkaErrorHandler);
+        factory.getContainerProperties().setObservationEnabled(true);
+        factory.getContainerProperties().setObservationRegistry(observationRegistry);
         return factory;
     }
 
     @Bean
     public NewTopic transactionEventsTopic() {
         return TopicBuilder.name(KafkaTopics.TRANSACTION_EVENTS).partitions(3).replicas(1).build();
+    }
+
+    @Bean
+    public NewTopic settlementEventsTopic() {
+        return TopicBuilder.name(KafkaTopics.SETTLEMENT_EVENTS).partitions(3).replicas(1).build();
+    }
+
+    @Bean
+    public NewTopic reconciliationEventsTopic() {
+        return TopicBuilder.name(KafkaTopics.RECONCILIATION_EVENTS).partitions(3).replicas(1).build();
     }
 
     @Bean

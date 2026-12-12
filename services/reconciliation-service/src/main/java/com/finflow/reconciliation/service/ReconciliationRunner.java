@@ -1,5 +1,6 @@
 package com.finflow.reconciliation.service;
 
+import com.finflow.common.events.TraceContext;
 import com.finflow.reconciliation.dto.ReconciliationSummaryResponse;
 import com.finflow.reconciliation.engine.InternalTransactionView;
 import com.finflow.reconciliation.engine.MatchFinding;
@@ -13,6 +14,7 @@ import com.finflow.reconciliation.entity.ReconciliationExceptionEntity;
 import com.finflow.reconciliation.entity.ReconciliationResultEntity;
 import com.finflow.reconciliation.entity.SettlementBatchEntity;
 import com.finflow.reconciliation.entity.SettlementRecordEntity;
+import com.finflow.reconciliation.event.ReconciliationEventPublisher;
 import com.finflow.reconciliation.exception.SettlementBatchNotFoundException;
 import com.finflow.reconciliation.repository.InternalTransactionRepository;
 import com.finflow.reconciliation.repository.ReconciliationExceptionRepository;
@@ -54,6 +56,7 @@ public class ReconciliationRunner {
     private final ReconciliationExceptionRepository exceptions;
     private final SettlementMatcher matcher;
     private final ReconciliationQueryService queryService;
+    private final ReconciliationEventPublisher eventPublisher;
     private final Clock clock;
 
     public ReconciliationRunner(SettlementBatchRepository batches,
@@ -63,6 +66,7 @@ public class ReconciliationRunner {
                                 ReconciliationExceptionRepository exceptions,
                                 SettlementMatcher matcher,
                                 ReconciliationQueryService queryService,
+                                ReconciliationEventPublisher eventPublisher,
                                 Clock clock) {
         this.batches = batches;
         this.records = records;
@@ -71,6 +75,7 @@ public class ReconciliationRunner {
         this.exceptions = exceptions;
         this.matcher = matcher;
         this.queryService = queryService;
+        this.eventPublisher = eventPublisher;
         this.clock = clock;
     }
 
@@ -105,21 +110,25 @@ public class ReconciliationRunner {
                 .toList();
         results.saveAll(resultRows);
 
-        long exceptionsCreated = saveExceptions(findings, resultRows, now);
+        List<ReconciliationExceptionEntity> exceptionRows = saveExceptions(findings, resultRows, now);
         int matched = (int) findings.stream()
                 .filter(finding -> finding.status() == MatchStatus.MATCHED)
                 .count();
         batch.complete(settlementRecords.size(), matched, now);
         batches.saveAndFlush(batch);
 
+        TraceContext trace = TraceContext.random();
+        publishExceptionEvents(exceptionRows, resultRows, batch, trace, now);
+        eventPublisher.batchCompleted(batch, exceptionRows.size(), trace, now);
+
         log.info("Reconciled batch {} ({}): {} of {} records matched, {} exceptions",
-                batch.getBatchReference(), batchId, matched, settlementRecords.size(), exceptionsCreated);
-        return summary(batch, exceptionsCreated);
+                batch.getBatchReference(), batchId, matched, settlementRecords.size(), exceptionRows.size());
+        return summary(batch, exceptionRows.size());
     }
 
-    private long saveExceptions(List<MatchFinding> findings,
-                                List<ReconciliationResultEntity> resultRows,
-                                Instant now) {
+    private List<ReconciliationExceptionEntity> saveExceptions(List<MatchFinding> findings,
+                                                               List<ReconciliationResultEntity> resultRows,
+                                                               Instant now) {
         List<ReconciliationExceptionEntity> exceptionRows = new ArrayList<>();
         for (int index = 0; index < findings.size(); index++) {
             MatchFinding finding = findings.get(index);
@@ -134,7 +143,28 @@ public class ReconciliationRunner {
                     now));
         }
         exceptions.saveAll(exceptionRows);
-        return exceptionRows.size();
+        return exceptionRows;
+    }
+
+    /** Announces every exception in the same transaction that opened it, through the outbox. */
+    private void publishExceptionEvents(List<ReconciliationExceptionEntity> exceptionRows,
+                                        List<ReconciliationResultEntity> resultRows,
+                                        SettlementBatchEntity batch,
+                                        TraceContext trace,
+                                        Instant now) {
+        if (exceptionRows.isEmpty()) {
+            return;
+        }
+        Map<UUID, ReconciliationResultEntity> resultById = resultRows.stream()
+                .collect(Collectors.toMap(ReconciliationResultEntity::getId, Function.identity()));
+        for (ReconciliationExceptionEntity exception : exceptionRows) {
+            eventPublisher.exceptionOpened(
+                    exception,
+                    resultById.get(exception.getReconciliationResultId()),
+                    batch,
+                    trace,
+                    now);
+        }
     }
 
     private ReconciliationSummaryResponse summary(SettlementBatchEntity batch, long exceptionsCreated) {

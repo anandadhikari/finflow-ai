@@ -7,19 +7,23 @@ import org.springframework.stereotype.Component;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * Strict parser for settlement CSV files.
+ * Parser for settlement CSV files.
  *
- * <p>Format: {@code external_reference,transaction_reference,amount,currency,settlement_status}, one record
- * per line, optional header. Values are never quoted, so a stray comma is a hard error rather than silently
- * shifting the columns. Every problem in the file is reported at once with its line number.
+ * <p>The canonical order is {@code external_reference,transaction_reference,amount,currency,settlement_status}.
+ * Fields may be quoted with {@code "}; a quoted field may contain commas, newlines and doubled quotes. When the
+ * first row is a header, its columns are mapped by name, so a source with a different column order needs no code
+ * change. Without a header the canonical order is required.
+ *
+ * <p>Every problem in the file is reported at once with the line number where its record starts.
  */
 @Component
 public class SettlementCsvParser {
@@ -42,22 +46,22 @@ public class SettlementCsvParser {
             text = text.substring(1);
         }
 
-        List<ParsedSettlementRecord> records = new ArrayList<>();
         List<String> problems = new ArrayList<>();
+        List<CsvRow> rows = rows(text, problems);
+        List<ParsedSettlementRecord> records = new ArrayList<>();
         Set<String> externalReferences = new HashSet<>();
-        boolean firstLineSeen = false;
-        int lineNumber = 0;
+        int[] columnIndexes = canonicalIndexes();
+        boolean headerSeen = false;
 
-        for (String rawLine : text.split("\r?\n", -1)) {
-            lineNumber++;
-            if (rawLine.isBlank()) {
+        for (CsvRow row : rows) {
+            if (row.cells().stream().allMatch(String::isBlank)) {
                 continue;
             }
-
-            List<String> cells = Arrays.stream(rawLine.split(",", -1)).map(String::trim).toList();
-            if (!firstLineSeen) {
-                firstLineSeen = true;
-                if (isHeader(cells)) {
+            if (!headerSeen) {
+                headerSeen = true;
+                int[] mapped = headerIndexes(row.cells());
+                if (mapped != null) {
+                    columnIndexes = mapped;
                     continue;
                 }
             }
@@ -69,7 +73,7 @@ public class SettlementCsvParser {
                 problems.add("The file has more than %d records".formatted(maxRecords));
                 break;
             }
-            parseLine(cells, lineNumber, externalReferences, records, problems);
+            parseLine(row.cells(), row.lineNumber(), columnIndexes, externalReferences, records, problems);
         }
 
         if (!problems.isEmpty()) {
@@ -83,6 +87,7 @@ public class SettlementCsvParser {
 
     private static void parseLine(List<String> cells,
                                   int lineNumber,
+                                  int[] columns,
                                   Set<String> externalReferences,
                                   List<ParsedSettlementRecord> records,
                                   List<String> problems) {
@@ -92,11 +97,11 @@ public class SettlementCsvParser {
             return;
         }
 
-        String externalReference = cells.get(0);
-        String transactionReference = cells.get(1);
-        String amountText = cells.get(2);
-        String currency = cells.get(3);
-        String statusText = cells.get(4);
+        String externalReference = cells.get(columns[0]);
+        String transactionReference = cells.get(columns[1]);
+        String amountText = cells.get(columns[2]);
+        String currency = cells.get(columns[3]);
+        String statusText = cells.get(columns[4]);
         int problemsBefore = problems.size();
 
         if (externalReference.isBlank() || externalReference.length() > MAX_EXTERNAL_REFERENCE_LENGTH) {
@@ -143,15 +148,96 @@ public class SettlementCsvParser {
         }
     }
 
-    private static boolean isHeader(List<String> cells) {
-        if (cells.size() != COLUMN_COUNT) {
-            return false;
-        }
-        for (int i = 0; i < COLUMN_COUNT; i++) {
-            if (!HEADER.get(i).equalsIgnoreCase(cells.get(i))) {
-                return false;
+    /**
+     * Parses records according to RFC 4180 quoting. A record starts on the line where its first field starts, so
+     * an embedded newline does not shift the line number reported for a bad row.
+     */
+    private static List<CsvRow> rows(String text, List<String> problems) {
+        List<CsvRow> rows = new ArrayList<>();
+        List<String> cells = new ArrayList<>();
+        StringBuilder field = new StringBuilder();
+        int line = 1;
+        int recordLine = 1;
+        boolean quoted = false;
+
+        for (int index = 0; index < text.length(); index++) {
+            char current = text.charAt(index);
+            if (quoted) {
+                if (current == '"') {
+                    if (index + 1 < text.length() && text.charAt(index + 1) == '"') {
+                        field.append('"');
+                        index++;
+                    } else {
+                        quoted = false;
+                    }
+                } else {
+                    if (current == '\n') {
+                        line++;
+                    }
+                    field.append(current);
+                }
+                continue;
+            }
+
+            if (current == '"' && field.isEmpty()) {
+                quoted = true;
+            } else if (current == ',') {
+                cells.add(field.toString().trim());
+                field.setLength(0);
+            } else if (current == '\n') {
+                cells.add(field.toString().trim());
+                field.setLength(0);
+                rows.add(new CsvRow(List.copyOf(cells), recordLine));
+                cells.clear();
+                line++;
+                recordLine = line;
+            } else if (current == '\r') {
+                // Consumed by the following \n; a lone CR is treated as whitespace by the trim in parseLine.
+            } else {
+                field.append(current);
             }
         }
-        return true;
+
+        if (quoted) {
+            problems.add("line %d: quoted field is not closed".formatted(recordLine));
+            return rows;
+        }
+        if (!field.isEmpty() || !cells.isEmpty()) {
+            cells.add(field.toString().trim());
+            rows.add(new CsvRow(List.copyOf(cells), recordLine));
+        }
+        return rows;
+    }
+
+    private static int[] canonicalIndexes() {
+        int[] indexes = new int[COLUMN_COUNT];
+        for (int index = 0; index < COLUMN_COUNT; index++) {
+            indexes[index] = index;
+        }
+        return indexes;
+    }
+
+    /**
+     * @return the source index of each canonical column, or null when the row is not a header
+     */
+    private static int[] headerIndexes(List<String> cells) {
+        if (cells.size() != COLUMN_COUNT) {
+            return null;
+        }
+        Map<String, Integer> byName = new HashMap<>();
+        for (int index = 0; index < cells.size(); index++) {
+            byName.put(cells.get(index).trim().toLowerCase(Locale.ROOT), index);
+        }
+        if (!byName.keySet().containsAll(HEADER)) {
+            return null;
+        }
+        int[] indexes = new int[COLUMN_COUNT];
+        for (int index = 0; index < COLUMN_COUNT; index++) {
+            indexes[index] = byName.get(HEADER.get(index));
+        }
+        return indexes;
+    }
+
+    private record CsvRow(List<String> cells, int lineNumber) {
     }
 }

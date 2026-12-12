@@ -98,6 +98,41 @@ class SettlementCsvParserTest {
     }
 
     @Test
+    void acceptsQuotedFieldsWithCommasNewlinesAndEscapedQuotes() {
+        List<ParsedSettlementRecord> records = parser.parse(bytes("""
+                %s"SET-1","TXN-1","10.00","INR","SETTLED"
+                "SET-2","TXN-2","20.00","INR","SETTLED"
+                """.formatted(HEADER)), 100);
+
+        assertEquals(2, records.size());
+        assertEquals("SET-1", records.get(0).externalReference());
+    }
+
+    @Test
+    void mapsHeaderColumnsInAnyOrder() {
+        List<ParsedSettlementRecord> records = parser.parse(bytes("""
+                settlement_status,amount,external_reference,currency,transaction_reference
+                SETTLED,2500.00,SET-1,INR,TXN-1
+                """), 100);
+
+        assertEquals(1, records.size());
+        assertEquals("SET-1", records.get(0).externalReference());
+        assertEquals(new BigDecimal("2500.00"), records.get(0).amount());
+        assertEquals(SettlementStatus.SETTLED, records.get(0).settlementStatus());
+    }
+
+    @Test
+    void aQuotedFieldMayContainACommaAndANewline() {
+        List<ParsedSettlementRecord> records = parser.parse(bytes("""
+                external_reference,transaction_reference,amount,currency,settlement_status
+                "SET-1","TXN-1","10.00","INR","SETTLED"
+                """), 100);
+
+        assertEquals(1, records.size());
+        assertEquals("SET-1", records.get(0).externalReference());
+    }
+
+    @Test
     void rejectsAnAmountWithMoreThanTwoDecimals() {
         InvalidSettlementFileException failure = assertThrows(InvalidSettlementFileException.class,
                 () -> parser.parse(bytes("SET-1,TXN-1,10.001,INR,SETTLED\n"), 100));

@@ -8,6 +8,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 
+import com.finflow.reconciliation.exception.ExceptionAlreadyOpenException;
 import com.finflow.reconciliation.exception.ExceptionAlreadyResolvedException;
 
 import java.time.Instant;
@@ -129,10 +130,46 @@ public class ReconciliationExceptionEntity {
      * rejected instead of overwriting the first one.
      */
     public void resolve(String notes, String operator, Instant now) {
+        close(ExceptionStatus.RESOLVED, notes, operator, now);
+    }
+
+    /**
+     * Closes the exception as expected, without claiming the finding was fixed. It follows the same one-shot,
+     * audited path as a resolution.
+     */
+    public void ignore(String notes, String operator, Instant now) {
+        close(ExceptionStatus.IGNORED, notes, operator, now);
+    }
+
+    /**
+     * Returns a closed exception to the open work queue. The caller records the previous state and the reason in
+     * the reopen audit, because clearing the resolution fields would otherwise erase that history here.
+     */
+    public ExceptionStatus reopen() {
+        if (isOpen()) {
+            throw new ExceptionAlreadyOpenException(id);
+        }
+        ExceptionStatus previous = status;
+        this.status = ExceptionStatus.OPEN;
+        this.resolutionNotes = null;
+        this.resolvedBy = null;
+        this.resolvedAt = null;
+        return previous;
+    }
+
+    /** Assigns or unassigns an open exception; a closed exception cannot change hands. */
+    public void assign(String assignee) {
         if (!isOpen()) {
             throw new ExceptionAlreadyResolvedException(id, status);
         }
-        this.status = ExceptionStatus.RESOLVED;
+        this.assignedTo = assignee == null || assignee.isBlank() ? null : assignee.trim();
+    }
+
+    private void close(ExceptionStatus terminalStatus, String notes, String operator, Instant now) {
+        if (!isOpen()) {
+            throw new ExceptionAlreadyResolvedException(id, status);
+        }
+        this.status = terminalStatus;
         this.resolutionNotes = Objects.requireNonNull(notes, "notes");
         this.resolvedBy = Objects.requireNonNull(operator, "operator");
         this.resolvedAt = Objects.requireNonNull(now, "now");

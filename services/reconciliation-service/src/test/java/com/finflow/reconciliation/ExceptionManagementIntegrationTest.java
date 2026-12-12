@@ -10,6 +10,7 @@ import com.finflow.common.events.TraceContext;
 import com.finflow.common.events.TransactionCreatedPayload;
 import com.finflow.common.events.TransactionStatusChangedPayload;
 import com.finflow.reconciliation.entity.ExceptionStatus;
+import com.finflow.reconciliation.repository.ExceptionReopenAuditRepository;
 import com.finflow.reconciliation.repository.InternalTransactionRepository;
 import com.finflow.reconciliation.repository.ReconciliationExceptionRepository;
 import org.junit.jupiter.api.Test;
@@ -99,6 +100,9 @@ class ExceptionManagementIntegrationTest {
     @Autowired
     private ReconciliationExceptionRepository exceptions;
 
+    @Autowired
+    private ExceptionReopenAuditRepository reopenAudits;
+
     @Test
     void listsAndResolvesExceptionsOnce() throws Exception {
         String suffix = suffix();
@@ -140,6 +144,12 @@ class ExceptionManagementIntegrationTest {
         assertEquals(1, mismatch.get("totalElements").asInt());
         String exceptionId = mismatch.get("items").get(0).get("id").asText();
 
+        mockMvc.perform(patch("/api/v1/reconciliation/exceptions/{id}/assignment", exceptionId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"assignedTo\":\"ops.alice\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.assignedTo").value("ops.alice"));
+
         String body = "{\"resolutionNotes\":\"Settlement adjustment confirmed with the gateway\"}";
         mockMvc.perform(patch("/api/v1/reconciliation/exceptions/{id}", exceptionId)
                         .header("X-Operator-Id", OPERATOR)
@@ -166,7 +176,8 @@ class ExceptionManagementIntegrationTest {
         var stored = exceptions.findById(UUID.fromString(exceptionId)).orElseThrow();
         assertEquals(ExceptionStatus.RESOLVED, stored.getStatus());
         assertEquals(OPERATOR, stored.getResolvedBy());
-        assertEquals(1L, stored.getVersion(), "the optimistic lock version must move on resolution");
+        assertEquals(2L, stored.getVersion(),
+                "the optimistic lock version must move on assignment and again on resolution");
 
         mockMvc.perform(patch("/api/v1/reconciliation/exceptions/{id}", exceptionId)
                         .header("X-Operator-Id", OPERATOR)
@@ -177,6 +188,79 @@ class ExceptionManagementIntegrationTest {
 
         assertEquals(1, list("batchId=" + batchId + "&status=RESOLVED").get("totalElements").asInt());
         assertEquals(1, list("batchId=" + batchId + "&status=OPEN").get("totalElements").asInt());
+
+        mockMvc.perform(patch("/api/v1/reconciliation/exceptions/{id}/assignment", exceptionId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"assignedTo\":\"ops.bob\"}"))
+                .andExpect(status().isConflict());
+
+        String missingId = list("batchId=" + batchId + "&category=MISSING_INTERNAL")
+                .get("items").get(0).get("id").asText();
+        mockMvc.perform(patch("/api/v1/reconciliation/exceptions/{id}/ignore", missingId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"resolutionNotes\":\"Known simulator record, no internal transaction expected\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("IGNORED"))
+                .andExpect(jsonPath("$.resolvedBy").value(OPERATOR))
+                .andExpect(jsonPath("$.resolutionNotes").isNotEmpty());
+
+        mockMvc.perform(patch("/api/v1/reconciliation/exceptions/{id}/ignore", missingId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"resolutionNotes\":\"Ignored again\"}"))
+                .andExpect(status().isConflict());
+
+        assertEquals(0, list("batchId=" + batchId + "&status=OPEN").get("totalElements").asInt());
+        assertEquals(1, list("batchId=" + batchId + "&status=IGNORED").get("totalElements").asInt());
+    }
+
+    @Test
+    void reopensAClosedExceptionAndAuditsTheTransition() throws Exception {
+        String suffix = suffix();
+        String batchId = upload("""
+                ROW-1,TXN-REOPEN-%s,10.00,INR,SETTLED
+                """.formatted(suffix), LocalDate.now(ZoneOffset.UTC)).get("id").asText();
+        run(batchId);
+
+        String exceptionId = list("batchId=" + batchId + "&status=OPEN&category=MISSING_INTERNAL")
+                .get("items").get(0).get("id").asText();
+
+        mockMvc.perform(patch("/api/v1/reconciliation/exceptions/{id}", exceptionId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"resolutionNotes\":\"Closed by mistake\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("RESOLVED"));
+
+        JsonNode reopened = reopen(exceptionId, "The gateway confirmed the transaction after all", 200);
+        assertEquals("OPEN", reopened.get("status").asText());
+        assertTrue(reopened.get("resolvedBy").isNull(), "reopening must clear the operator");
+        assertTrue(reopened.get("resolvedAt").isNull(), "reopening must clear the resolution time");
+        assertTrue(reopened.get("resolutionNotes").isNull(), "reopening must clear the resolution notes");
+
+        var audits = reopenAudits.findByExceptionIdOrderByReopenedAtDesc(UUID.fromString(exceptionId));
+        assertEquals(1, audits.size());
+        assertEquals(ExceptionStatus.RESOLVED, audits.get(0).getPreviousStatus());
+        assertEquals(OPERATOR, audits.get(0).getReopenedBy());
+        assertEquals("The gateway confirmed the transaction after all", audits.get(0).getReason());
+
+        assertEquals(1, list("batchId=" + batchId + "&status=OPEN&category=MISSING_INTERNAL")
+                .get("totalElements").asInt());
+        assertEquals(0, list("batchId=" + batchId + "&status=RESOLVED").get("totalElements").asInt());
+
+        reopen(exceptionId, "Reopened twice", 409);
+
+        mockMvc.perform(patch("/api/v1/reconciliation/exceptions/{id}/ignore", exceptionId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"resolutionNotes\":\"Expected simulator record\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("IGNORED"));
+
+        assertEquals("OPEN", reopen(exceptionId, "The gateway sent a correction", 200).get("status").asText());
+        var afterIgnore = reopenAudits.findByExceptionIdOrderByReopenedAtDesc(UUID.fromString(exceptionId));
+        assertEquals(2, afterIgnore.size());
+        assertEquals(ExceptionStatus.IGNORED, afterIgnore.get(0).getPreviousStatus());
+
+        reopen(exceptionId, "   ", 400);
+        reopen(UUID.randomUUID().toString(), "Nothing there", 404);
     }
 
     @Test
@@ -212,6 +296,17 @@ class ExceptionManagementIntegrationTest {
 
         // an unknown category is a valid free-text filter, it just matches nothing
         assertEquals(0, list("batchId=" + batchId + "&category=NOT_A_CATEGORY").get("totalElements").asInt());
+
+        mockMvc.perform(patch("/api/v1/reconciliation/exceptions/{id}/ignore", openException)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"resolutionNotes\":\"  \"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("resolutionNotes"));
+
+        mockMvc.perform(patch("/api/v1/reconciliation/exceptions/{id}/assignment", UUID.randomUUID())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"assignedTo\":\"ops.alice\"}"))
+                .andExpect(status().isNotFound());
     }
 
     @Test
@@ -222,6 +317,15 @@ class ExceptionManagementIntegrationTest {
                         .content("{\"resolutionNotes\":\"Looked at it\"}"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.status").value(401));
+    }
+
+    private JsonNode reopen(String exceptionId, String reason, int expectedStatus) throws Exception {
+        MvcResult result = mockMvc.perform(patch("/api/v1/reconciliation/exceptions/{id}/reopen", exceptionId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"%s\"}".formatted(reason)))
+                .andExpect(status().is(expectedStatus))
+                .andReturn();
+        return readTree(result.getResponse().getContentAsString(StandardCharsets.UTF_8));
     }
 
     private JsonNode list(String query) throws Exception {

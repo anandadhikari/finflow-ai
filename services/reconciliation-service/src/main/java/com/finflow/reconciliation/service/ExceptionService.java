@@ -2,12 +2,14 @@ package com.finflow.reconciliation.service;
 
 import com.finflow.reconciliation.dto.ExceptionResponse;
 import com.finflow.reconciliation.dto.PageResponse;
+import com.finflow.reconciliation.entity.ExceptionReopenAuditEntity;
 import com.finflow.reconciliation.entity.ExceptionSeverity;
 import com.finflow.reconciliation.entity.ExceptionStatus;
 import com.finflow.reconciliation.entity.ReconciliationExceptionEntity;
 import com.finflow.reconciliation.entity.ReconciliationResultEntity;
 import com.finflow.reconciliation.exception.ExceptionNotFoundException;
 import com.finflow.reconciliation.mapper.ReconciliationMapper;
+import com.finflow.reconciliation.repository.ExceptionReopenAuditRepository;
 import com.finflow.reconciliation.repository.ReconciliationExceptionRepository;
 import com.finflow.reconciliation.repository.ReconciliationResultRepository;
 import jakarta.persistence.criteria.Predicate;
@@ -47,15 +49,18 @@ public class ExceptionService {
 
     private final ReconciliationExceptionRepository exceptions;
     private final ReconciliationResultRepository results;
+    private final ExceptionReopenAuditRepository reopenAudits;
     private final ReconciliationMapper mapper;
     private final Clock clock;
 
     public ExceptionService(ReconciliationExceptionRepository exceptions,
                             ReconciliationResultRepository results,
+                            ExceptionReopenAuditRepository reopenAudits,
                             ReconciliationMapper mapper,
                             Clock clock) {
         this.exceptions = exceptions;
         this.results = results;
+        this.reopenAudits = reopenAudits;
         this.mapper = mapper;
         this.clock = clock;
     }
@@ -94,6 +99,63 @@ public class ExceptionService {
         ReconciliationResultEntity result = results.findById(exception.getReconciliationResultId())
                 .orElseThrow(() -> new IllegalStateException(
                         "Exception %s references a missing result".formatted(id)));
+        return mapper.toResponse(exception, result);
+    }
+
+    @Transactional
+    public ExceptionResponse assign(UUID id, String assignedTo) {
+        ReconciliationExceptionEntity exception = exceptions.findById(id)
+                .orElseThrow(() -> new ExceptionNotFoundException(id));
+
+        exception.assign(assignedTo);
+        exceptions.flush();
+
+        ReconciliationResultEntity result = results.findById(exception.getReconciliationResultId())
+                .orElseThrow(() -> new IllegalStateException(
+                        "Exception %s references a missing result".formatted(id)));
+        log.info("Reconciliation exception {} assigned to {} (category={}, batch={})",
+                id, exception.getAssignedTo(), exception.getCategory(), result.getBatchId());
+        return mapper.toResponse(exception, result);
+    }
+
+    @Transactional
+    public ExceptionResponse ignore(UUID id, String resolutionNotes, String operator) {
+        ReconciliationExceptionEntity exception = exceptions.findById(id)
+                .orElseThrow(() -> new ExceptionNotFoundException(id));
+
+        exception.ignore(resolutionNotes.trim(), operator, Instant.now(clock));
+        exceptions.flush();
+
+        ReconciliationResultEntity result = results.findById(exception.getReconciliationResultId())
+                .orElseThrow(() -> new IllegalStateException(
+                        "Exception %s references a missing result".formatted(id)));
+        log.info("Reconciliation exception {} ignored by {} (category={}, batch={}, reference={})",
+                id, operator, exception.getCategory(), result.getBatchId(), result.getTransactionReference());
+        return mapper.toResponse(exception, result);
+    }
+
+    /**
+     * Reopens a RESOLVED or IGNORED exception. The action is audited in the same transaction, and the optimistic
+     * lock makes a reopen race a close visible as {@code 409}.
+     */
+    @Transactional
+    public ExceptionResponse reopen(UUID id, String reason, String operator) {
+        ReconciliationExceptionEntity exception = exceptions.findById(id)
+                .orElseThrow(() -> new ExceptionNotFoundException(id));
+
+        Instant now = Instant.now(clock);
+        ExceptionStatus previous = exception.reopen();
+        exceptions.flush();
+
+        reopenAudits.save(new ExceptionReopenAuditEntity(
+                UUID.randomUUID(), id, previous, reason.trim(), operator, now));
+
+        ReconciliationResultEntity result = results.findById(exception.getReconciliationResultId())
+                .orElseThrow(() -> new IllegalStateException(
+                        "Exception %s references a missing result".formatted(id)));
+        log.info("Reconciliation exception {} reopened by {} from {} (category={}, batch={}, reference={})",
+                id, operator, previous, exception.getCategory(), result.getBatchId(),
+                result.getTransactionReference());
         return mapper.toResponse(exception, result);
     }
 

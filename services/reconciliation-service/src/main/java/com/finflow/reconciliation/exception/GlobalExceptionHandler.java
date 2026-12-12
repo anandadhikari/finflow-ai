@@ -87,9 +87,9 @@ public class GlobalExceptionHandler {
         return error(HttpStatus.NOT_FOUND, exception.getMessage(), request, List.of());
     }
 
-    @ExceptionHandler(ExceptionAlreadyResolvedException.class)
-    ResponseEntity<ApiErrorResponse> handleAlreadyResolved(ExceptionAlreadyResolvedException exception,
-                                                           HttpServletRequest request) {
+    @ExceptionHandler({ExceptionAlreadyResolvedException.class, ExceptionAlreadyOpenException.class})
+    ResponseEntity<ApiErrorResponse> handleIllegalTransition(RuntimeException exception,
+                                                             HttpServletRequest request) {
         return error(HttpStatus.CONFLICT, exception.getMessage(), request, List.of());
     }
 

@@ -33,6 +33,8 @@ public class SecurityConfig {
                 .hasAnyRole("OPERATOR", "ADMIN")
                 .requestMatchers(HttpMethod.PATCH, "/api/v1/reconciliation/exceptions/**")
                 .hasAnyRole("OPERATOR", "ADMIN")
+                .requestMatchers(HttpMethod.POST, "/api/v1/admin/**")
+                .hasRole("ADMIN")
                 .anyRequest().denyAll());
 
         return FinflowSecurityConfiguration.applyApiDefaults(http, converter).build();
