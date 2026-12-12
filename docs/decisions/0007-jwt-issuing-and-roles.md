@@ -74,7 +74,7 @@ unknown user get the same 401, so the endpoint cannot be used to enumerate accou
   logging out does not invalidate it. Short TTLs are the only mitigation today.
 - **The user directory is static.** Users are configuration, not a table; there is no password policy, no
   lockout, and no self-service. A real deployment replaces `AuthProperties` with an identity provider.
-- **The gateway issues tokens but does not route yet.** Routing, rate limiting and ingress belong to the
-  deployment milestone; services are still reached directly on their own ports.
-- DLT replay is still not exposed by any endpoint, so its "authorized and audit-logged" requirement is
-  unfulfilled (see the open questions in `AGENTS.md`).
+- **Routing was added later.** The gateway now routes `/api/v1` behind the Ingress (ADR 0011); backend ports
+  remain reachable only for local development and monitoring.
+- **DLT replay was added later** (Milestone 16): `POST /api/v1/admin/dlt/replay` is ADMIN-gated and audited in
+  `dlt_replay_audit` (payment service; see the progress tracker in `AGENTS.md`).

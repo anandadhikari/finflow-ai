@@ -6,7 +6,7 @@ metadata:
 data:
   # Service discovery is DNS: every service is reachable at <service-name>:<port>.
   # Every container listens on 8080 regardless of the port it uses when run from the IDE, so one image
-  # definition and one probe port work for all five services. The Services below map 8081-8084 to it.
+  # definition and one probe port work for all six services. The Services below map 8081-8085 to it.
   SERVER_PORT: "8080"
   KAFKA_BOOTSTRAP_SERVERS: kafka:9092
   REDIS_HOST: redis
@@ -18,4 +18,11 @@ data:
   RATE_LIMIT_REQUESTS_PER_MINUTE: "120"
   OLLAMA_BASE_URL: http://ollama:11434
   RECONCILIATION_BASE_URL: http://reconciliation-service:8083
+  # Application-level routing targets used by the gateway. Backend Services are ClusterIP-only, so the
+  # gateway reaches them on their Service ports; nothing outside the cluster can call them directly.
+  TRANSACTION_SERVICE_URL: http://transaction-service:8081
+  PAYMENT_SERVICE_URL: http://payment-service:8082
+  RECONCILIATION_SERVICE_URL: http://reconciliation-service:8083
+  NOTIFICATION_SERVICE_URL: http://notification-service:8085
+  AI_ASSISTANT_SERVICE_URL: http://ai-assistant-service:8084
   OUTBOX_POLL_INTERVAL_MS: "1000"

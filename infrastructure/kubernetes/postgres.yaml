@@ -37,6 +37,11 @@ spec:
       containers:
         - name: postgres
           image: pgvector/pgvector:pg16
+          args:
+            - "-c"
+            - "max_connections=150"
+            - "-c"
+            - "shared_buffers=256MB"
           ports:
             - name: postgres
               containerPort: 5432
@@ -56,23 +61,31 @@ spec:
             - name: init
               mountPath: /docker-entrypoint-initdb.d
               readOnly: true
-          readinessProbe:
+          startupProbe:
             exec:
               command: ["pg_isready", "-U", "finflow", "-d", "finflow"]
             initialDelaySeconds: 10
             periodSeconds: 5
             timeoutSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "finflow", "-d", "finflow"]
+            initialDelaySeconds: 0
+            periodSeconds: 5
+            timeoutSeconds: 5
           livenessProbe:
             exec:
               command: ["pg_isready", "-U", "finflow", "-d", "finflow"]
-            initialDelaySeconds: 30
+            initialDelaySeconds: 0
             periodSeconds: 10
+            timeoutSeconds: 5
           resources:
             requests:
               cpu: 100m
               memory: 256Mi
             limits:
-              memory: 1Gi
+              memory: 1536Mi
       volumes:
         - name: init
           configMap:

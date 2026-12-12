@@ -61,7 +61,9 @@ Exception resolution and reconciliation never call this service, so an Ollama ou
   of different dimensions are not comparable. `VectorFactory` refuses a vector of the wrong length instead of
   letting PostgreSQL fail with a cast error.
 
-No answer-quality evaluation has been run; there is no golden set yet, and none is claimed.
+A versioned evaluation corpus and a deterministic contract/grounding harness now exist
+(`docs/evaluation/README.md`, ADR 0025). They check the parser contract and the anti-hallucination guard in CI;
+no live-model accuracy has been measured, and none is claimed.
 
 ### 6. Only Markdown and plain text are ingested
 

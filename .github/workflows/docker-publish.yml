@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [api-gateway, transaction-service, payment-service, reconciliation-service, ai-assistant-service]
+        service: [api-gateway, transaction-service, payment-service, reconciliation-service, notification-service, ai-assistant-service]
     steps:
       - uses: actions/checkout@v4
 

@@ -70,14 +70,13 @@ spec:
             - name: data
               mountPath: /var/lib/kafka/data
           readinessProbe:
-            exec:
-              command:
-                - /bin/sh
-                - -c
-                - /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1
+            # A JVM-based admin script takes longer than a probe timeout to start on a small node, so
+            # readiness checks the broker socket instead; the broker's own log confirms it is serving.
+            tcpSocket:
+              port: broker
             initialDelaySeconds: 20
             periodSeconds: 10
-            timeoutSeconds: 10
+            timeoutSeconds: 5
           resources:
             requests:
               cpu: 200m

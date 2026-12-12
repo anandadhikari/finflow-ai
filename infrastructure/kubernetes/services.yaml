@@ -21,6 +21,8 @@ spec:
       labels:
         app: transaction-service
     spec:
+      # Time for graceful HTTP and Kafka listener shutdown before SIGKILL.
+      terminationGracePeriodSeconds: 30
       containers:
         - name: transaction-service
           image: finflow/transaction-service:0.1.0-SNAPSHOT
@@ -36,11 +38,15 @@ spec:
           env:
             - name: DB_URL
               value: jdbc:postgresql://postgres:5432/finflow_transaction
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sh", "-c", "sleep 5"]
           startupProbe:
             httpGet:
               path: /actuator/health/liveness
               port: http
-            failureThreshold: 30
+            failureThreshold: 90
             periodSeconds: 5
           readinessProbe:
             httpGet:
@@ -87,6 +93,8 @@ spec:
       labels:
         app: payment-service
     spec:
+      # Time for graceful HTTP and Kafka listener shutdown before SIGKILL.
+      terminationGracePeriodSeconds: 30
       containers:
         - name: payment-service
           image: finflow/payment-service:0.1.0-SNAPSHOT
@@ -102,11 +110,15 @@ spec:
           env:
             - name: DB_URL
               value: jdbc:postgresql://postgres:5432/finflow_payment
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sh", "-c", "sleep 5"]
           startupProbe:
             httpGet:
               path: /actuator/health/liveness
               port: http
-            failureThreshold: 30
+            failureThreshold: 90
             periodSeconds: 5
           readinessProbe:
             httpGet:
@@ -153,6 +165,8 @@ spec:
       labels:
         app: reconciliation-service
     spec:
+      # Time for graceful HTTP and Kafka listener shutdown before SIGKILL.
+      terminationGracePeriodSeconds: 30
       containers:
         - name: reconciliation-service
           image: finflow/reconciliation-service:0.1.0-SNAPSHOT
@@ -168,11 +182,15 @@ spec:
           env:
             - name: DB_URL
               value: jdbc:postgresql://postgres:5432/finflow_reconciliation
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sh", "-c", "sleep 5"]
           startupProbe:
             httpGet:
               path: /actuator/health/liveness
               port: http
-            failureThreshold: 30
+            failureThreshold: 90
             periodSeconds: 5
           readinessProbe:
             httpGet:
@@ -219,6 +237,8 @@ spec:
       labels:
         app: ai-assistant-service
     spec:
+      # Time for graceful HTTP and Kafka listener shutdown before SIGKILL.
+      terminationGracePeriodSeconds: 30
       containers:
         - name: ai-assistant-service
           image: finflow/ai-assistant-service:0.1.0-SNAPSHOT
@@ -234,11 +254,15 @@ spec:
           env:
             - name: DB_URL
               value: jdbc:postgresql://postgres:5432/finflow_ai
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sh", "-c", "sleep 5"]
           startupProbe:
             httpGet:
               path: /actuator/health/liveness
               port: http
-            failureThreshold: 30
+            failureThreshold: 90
             periodSeconds: 5
           readinessProbe:
             httpGet:
@@ -285,6 +309,8 @@ spec:
       labels:
         app: api-gateway
     spec:
+      # Time for graceful HTTP and Kafka listener shutdown before SIGKILL.
+      terminationGracePeriodSeconds: 30
       containers:
         - name: api-gateway
           image: finflow/api-gateway:0.1.0-SNAPSHOT
@@ -297,11 +323,15 @@ spec:
                 name: finflow-config
             - secretRef:
                 name: finflow-secrets
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sh", "-c", "sleep 5"]
           startupProbe:
             httpGet:
               path: /actuator/health/liveness
               port: http
-            failureThreshold: 30
+            failureThreshold: 90
             periodSeconds: 5
           readinessProbe:
             httpGet:
@@ -331,4 +361,76 @@ spec:
   ports:
     - name: http
       port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: notification-service
+  namespace: finflow
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: notification-service
+  template:
+    metadata:
+      labels:
+        app: notification-service
+    spec:
+      # Time for graceful HTTP and Kafka listener shutdown before SIGKILL.
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: notification-service
+          image: finflow/notification-service:0.1.0-SNAPSHOT
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: finflow-config
+            - secretRef:
+                name: finflow-secrets
+          env:
+            - name: DB_URL
+              value: jdbc:postgresql://postgres:5432/finflow_notification
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sh", "-c", "sleep 5"]
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            failureThreshold: 90
+            periodSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: notification-service
+  namespace: finflow
+spec:
+  selector:
+    app: notification-service
+  ports:
+    - name: http
+      port: 8085
       targetPort: http

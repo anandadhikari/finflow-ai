@@ -13,8 +13,8 @@
 
     <artifactId>api-gateway</artifactId>
     <name>FinFlow API Gateway</name>
-    <description>Issues JWT access tokens for operators and administrators and rate-limits callers with a
-        Redis-backed fixed window. Routing arrives with the deployment milestone.</description>
+    <description>Issues JWT access tokens, authenticates callers, rate-limits them with a Redis-backed fixed
+        window and routes /api/v1 traffic to the backend services with Spring Cloud Gateway Server MVC.</description>
 
     <dependencies>
         <dependency>
@@ -30,6 +30,12 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+        <!-- Server MVC (servlet) variant: the gateway stays on the existing Spring MVC stack, so the token
+             controller, security filter chain and servlet rate limiter keep working unchanged. -->
+        <dependency>
+            <groupId>org.springframework.cloud</groupId>
+            <artifactId>spring-cloud-starter-gateway-server-webmvc</artifactId>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>

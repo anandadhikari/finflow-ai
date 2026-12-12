@@ -1,6 +1,85 @@
 spring:
   application:
     name: api-gateway
+  lifecycle:
+    timeout-per-shutdown-phase: ${SHUTDOWN_TIMEOUT:20s}
+  servlet:
+    multipart:
+      # The gateway streams bodies to the backend. If the servlet dispatcher parsed multipart/form-data
+      # here, it would consume the stream and the settlement upload would arrive empty downstream.
+      enabled: false
+  cloud:
+    gateway:
+      server:
+        webmvc:
+          routes:
+            # The gateway owns the application-level routing. Paths are the services' own /api/v1
+            # routes, so no rewrite is needed; every target is an environment variable so the same
+            # image works from the IDE (localhost), Docker Compose (service names on :8080) and
+            # Kubernetes (Service names on their published ports).
+            - id: transaction-service
+              uri: ${TRANSACTION_SERVICE_URL:http://localhost:8081}
+              predicates:
+                - Path=/api/v1/transactions/**
+            - id: payment-service
+              uri: ${PAYMENT_SERVICE_URL:http://localhost:8082}
+              predicates:
+                - Path=/api/v1/payments/**
+            - id: reconciliation-projection-admin
+              # More specific than the payment admin route below: Spring Cloud Gateway MVC picks the
+              # first matching route, so this one must stay ahead of /api/v1/admin/**.
+              uri: ${RECONCILIATION_SERVICE_URL:http://localhost:8083}
+              predicates:
+                - Path=/api/v1/admin/projection/**
+            - id: transaction-dlt-admin
+              # Paths name the dead-letter topic being replayed, not the caller. The transaction service
+              # consumes payment-events; reconciliation consumes transaction-events. Both routes must
+              # precede the generic /api/v1/admin/** route below.
+              uri: ${TRANSACTION_SERVICE_URL:http://localhost:8081}
+              predicates:
+                - Path=/api/v1/admin/dlt/payment-events/**
+            - id: reconciliation-dlt-admin
+              uri: ${RECONCILIATION_SERVICE_URL:http://localhost:8083}
+              predicates:
+                - Path=/api/v1/admin/dlt/transaction-events/**
+            - id: notification-dlt-admin
+              uri: ${NOTIFICATION_SERVICE_URL:http://localhost:8085}
+              predicates:
+                - Path=/api/v1/admin/dlt/reconciliation-events/**
+            - id: transaction-outbox-admin
+              # Each service owns its outbox table, so the requeue path names the owning service.
+              uri: ${TRANSACTION_SERVICE_URL:http://localhost:8081}
+              predicates:
+                - Path=/api/v1/admin/outbox/transactions/**
+            - id: reconciliation-outbox-admin
+              uri: ${RECONCILIATION_SERVICE_URL:http://localhost:8083}
+              predicates:
+                - Path=/api/v1/admin/outbox/reconciliation/**
+            - id: payment-outbox-admin
+              uri: ${PAYMENT_SERVICE_URL:http://localhost:8082}
+              predicates:
+                - Path=/api/v1/admin/outbox/payments/**
+            - id: payment-admin
+              # The payment service owns DLT replay for transaction-events (its own source topic).
+              uri: ${PAYMENT_SERVICE_URL:http://localhost:8082}
+              predicates:
+                - Path=/api/v1/admin/**
+            - id: settlement-upload
+              uri: ${RECONCILIATION_SERVICE_URL:http://localhost:8083}
+              predicates:
+                - Path=/api/v1/settlements/**
+            - id: reconciliation-service
+              uri: ${RECONCILIATION_SERVICE_URL:http://localhost:8083}
+              predicates:
+                - Path=/api/v1/reconciliation/**
+            - id: notification-service
+              uri: ${NOTIFICATION_SERVICE_URL:http://localhost:8085}
+              predicates:
+                - Path=/api/v1/notifications/**
+            - id: ai-assistant-service
+              uri: ${AI_ASSISTANT_SERVICE_URL:http://localhost:8084}
+              predicates:
+                - Path=/api/v1/ai/**
   data:
     redis:
       host: ${REDIS_HOST:localhost}
@@ -11,6 +90,7 @@ spring:
 
 server:
   port: ${SERVER_PORT:8080}
+  shutdown: graceful
 
 finflow:
   security:

@@ -1,0 +1,103 @@
+# Canary slice for transaction-service. The stable Deployment/Service stay untouched; this adds a second
+# ReplicaSet and Service, and an nginx canary Ingress that takes a weighted share of /api/v1/transactions.
+#
+#   kubectl apply -f infrastructure/kubernetes/canary/transaction-service-canary.yaml
+#   kubectl -n finflow annotate ingress finflow-transaction-canary \
+#     nginx.ingress.kubernetes.io/canary-weight=10 --overwrite
+#
+# Start at 0, raise to 5/10/25/50 while watching 5xx rate and latency, then promote by rolling the stable
+# Deployment to the canary image. Rollback is one annotation or one `kubectl delete`; see README.md.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: transaction-service-canary
+  namespace: finflow
+  labels:
+    app: transaction-service
+    track: canary
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: transaction-service
+      track: canary
+  template:
+    metadata:
+      labels:
+        app: transaction-service
+        track: canary
+    spec:
+      containers:
+        - name: transaction-service
+          image: finflow/transaction-service:canary
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: finflow-config
+            - secretRef:
+                name: finflow-secrets
+          env:
+            - name: DB_URL
+              value: jdbc:postgresql://postgres:5432/finflow_transaction
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            failureThreshold: 90
+            periodSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 200m
+              memory: 384Mi
+            limits:
+              memory: 768Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: transaction-service-canary
+  namespace: finflow
+spec:
+  selector:
+    app: transaction-service
+    track: canary
+  ports:
+    - name: http
+      port: 8081
+      targetPort: http
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: finflow-transaction-canary
+  namespace: finflow
+  annotations:
+    nginx.ingress.kubernetes.io/canary: "true"
+    nginx.ingress.kubernetes.io/canary-weight: "0"
+    nginx.ingress.kubernetes.io/proxy-body-size: 8m
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: finflow.local
+      http:
+        paths:
+          - path: /api/v1/transactions
+            pathType: Prefix
+            backend:
+              service:
+                name: transaction-service-canary
+                port:
+                  number: 8081

@@ -56,7 +56,8 @@ unknown value simply matches nothing.
 ## Consequences
 
 - Every closed exception has an operator, a timestamp and a reason, and cannot be silently changed.
-- `IGNORED` exists in the enum and the database check but no endpoint sets it yet; a "dismiss as expected"
+- `IGNORED` exists in the enum and the database check; it is set by `PATCH .../{id}/ignore` (ADR 0021) and can
+  be reopened by `PATCH .../{id}/reopen` (ADR 0026). A "dismiss as expected"
   action would be the next small slice if operations asks for it.
 - The audit trail is per row, so there is no history of *who looked at* an exception without resolving it, and
   no assignment workflow beyond the existing `assigned_to` column.

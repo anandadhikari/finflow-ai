@@ -64,23 +64,47 @@ security rule is now `/actuator/health/**`.
 ### 5. Kubernetes: manifests as code, secrets never committed
 
 `infrastructure/kubernetes/` contains a namespace, one ConfigMap for non-secret configuration, a **template** for
-the Secret (`secret.example.yaml`, with the `kubectl create secret` command and the bcrypt generation step),
+the Secret (`examples/secret.example.yaml`, with the `kubectl create secret` command and the bcrypt generation
+step) — a subdirectory so `kubectl apply -f infrastructure/kubernetes/` cannot overwrite the real Secret with the
+template values,
 PostgreSQL and Kafka StatefulSets with PVCs, a Redis Deployment, the five Deployments and Services (requests,
 limits, startup/readiness/liveness probes), five HPAs and an Ingress in front of the gateway.
 
-The Ingress routes everything to the gateway. Since the gateway issues tokens but does not route yet, a request
-path through the Ingress is a `404` today — recorded in `AGENTS.md` rather than hidden behind a fake route.
+The Ingress routes everything to the gateway, which forwards `/api/v1` to the owning service on the same servlet
+path (ADR 0011). Only the gateway is exposed; the backend Services stay `ClusterIP`.
 
 ## Consequences
 
 - Five images build from one definition; the gateway image was also **run**, and its liveness, readiness and
   metrics endpoints answered `200` while the aggregate health correctly reported the missing Redis.
-- No Kubernetes cluster is available on this machine, so the manifests are validated as YAML only. They have not
-  been applied, and no claim is made that they converge on a real cluster.
+- The manifests were applied on minikube (v1.39.0, docker driver, Kubernetes v1.37.0) and converge: all thirteen
+  pods reached `1/1` Ready, the HPAs report CPU, the Ingress routes to the gateway, and in-cluster calls answered
+  `200`. Applying them found three probe defects, now fixed (see the revision below).
 - The Compose `app` profile is likewise verified by `docker compose config` and by running one image, not by
   starting all six services together.
 - PostgreSQL remains a single StatefulSet with one database per service, matching local development. A production
   layout would run one instance per service; that is out of scope for a portfolio stack.
+
+## Revision — applied on minikube (2026-12-07)
+
+The manifests were applied to a real cluster (minikube v1.39.0, docker driver, Kubernetes v1.37.0, with the
+`metrics-server` and `ingress` addons), and three defects that only appear on a cluster were fixed:
+
+1. **PostgreSQL liveness killed first-time initialisation.** `pg_isready` reported "starting up" for longer than the
+   liveness budget, so the kubelet restarted the database mid-`initdb`, leaving it in recovery. A `startupProbe`
+   now owns the boot window (10 s delay, 5 s period, 60 failures), and liveness/readiness only run after it passes.
+2. **Kafka readiness timed out.** `kafka-broker-api-versions.sh` starts a JVM and took longer than the 10 s probe
+   timeout on a small node. Readiness is now a `tcpSocket` check on the broker port; the broker's own log is the
+   evidence that it serves.
+3. **The Spring services' startup budget was too short.** A cold boot under minikube takes ~90 s (JPA, Flyway,
+   Hibernate), more than the previous 150 s window allowed once several services compete for CPU, so pods were
+   killed before they could answer. The startup budget is now 450 s (90 failures × 5 s); readiness still decides
+   when a pod receives traffic.
+
+Result: all thirteen pods `1/1` Ready; HPA CPU targets resolve (2–6% of 70%); Ingress address `192.168.49.2`;
+`curl` through the Ingress with `Host: finflow.local` returns `200` from the gateway, and
+`transaction-service:8081/actuator/health/readiness` answers `200` in-cluster. HPA scale-out under load, rolling
+update and pod-kill recovery were not exercised.
 
 ## Alternatives considered
 

@@ -7,6 +7,7 @@ services:
     # pgvector build of the same PostgreSQL 16: identical otherwise, plus the vector extension.
     image: pgvector/pgvector:pg16
     container_name: finflow-postgres
+    command: ["postgres", "-c", "max_connections=150", "-c", "shared_buffers=256MB"]
     environment:
       POSTGRES_USER: finflow
       POSTGRES_PASSWORD: finflow
@@ -126,8 +127,9 @@ services:
   # The services themselves. Build the jars first, then:
   #   mvn -DskipTests package
   #   docker compose --profile app up -d --build
-  # Every container listens on 8080 (SERVER_PORT) so one image definition works for all five; the host
-  # ports stay the ones the README uses.
+  # Every container listens on 8080 (SERVER_PORT) so one image definition works for all six. The backend
+  # services publish their ports on loopback only: they are for local debugging and Prometheus scraping, not
+  # for clients. The gateway is the only service a client should call.
   api-gateway:
     profiles: ["app"]
     build:
@@ -150,6 +152,12 @@ services:
       AUTH_OPERATOR_PASSWORD_HASH: ${AUTH_OPERATOR_PASSWORD_HASH:-}
       AUTH_ADMIN_USERNAME: ${AUTH_ADMIN_USERNAME:-}
       AUTH_ADMIN_PASSWORD_HASH: ${AUTH_ADMIN_PASSWORD_HASH:-}
+      # Application-level routing targets: containers listen on 8080, not their host port.
+      TRANSACTION_SERVICE_URL: http://transaction-service:8080
+      PAYMENT_SERVICE_URL: http://payment-service:8080
+      RECONCILIATION_SERVICE_URL: http://reconciliation-service:8080
+      NOTIFICATION_SERVICE_URL: http://notification-service:8080
+      AI_ASSISTANT_SERVICE_URL: http://ai-assistant-service:8080
       OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://otel-collector:4318/v1/traces
     ports:
       - "8080:8080"
@@ -177,7 +185,7 @@ services:
       KAFKA_BOOTSTRAP_SERVERS: kafka:9093
       OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://otel-collector:4318/v1/traces
     ports:
-      - "8081:8080"
+      - "127.0.0.1:8081:8080"
 
   payment-service:
     profiles: ["app"]
@@ -202,7 +210,7 @@ services:
       KAFKA_BOOTSTRAP_SERVERS: kafka:9093
       OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://otel-collector:4318/v1/traces
     ports:
-      - "8082:8080"
+      - "127.0.0.1:8082:8080"
 
   reconciliation-service:
     profiles: ["app"]
@@ -227,7 +235,32 @@ services:
       KAFKA_BOOTSTRAP_SERVERS: kafka:9093
       OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://otel-collector:4318/v1/traces
     ports:
-      - "8083:8080"
+      - "127.0.0.1:8083:8080"
+
+  notification-service:
+    profiles: ["app"]
+    build:
+      context: .
+      dockerfile: infrastructure/docker/service.Dockerfile
+      args:
+        SERVICE: notification-service
+    image: finflow/notification-service:0.1.0-SNAPSHOT
+    container_name: finflow-notification-service
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    environment:
+      SERVER_PORT: "8080"
+      JWT_SECRET: ${JWT_SECRET:-}
+      DB_URL: jdbc:postgresql://postgres:5432/finflow_notification
+      DB_USERNAME: ${DB_USERNAME:-finflow}
+      DB_PASSWORD: ${DB_PASSWORD:-finflow}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9093
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://otel-collector:4318/v1/traces
+    ports:
+      - "127.0.0.1:8085:8080"
 
   ai-assistant-service:
     profiles: ["app"]
@@ -251,7 +284,7 @@ services:
       RECONCILIATION_BASE_URL: http://reconciliation-service:8080
       OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://otel-collector:4318/v1/traces
     ports:
-      - "8084:8080"
+      - "127.0.0.1:8084:8080"
 
 volumes:
   finflow-postgres-data:

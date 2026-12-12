@@ -184,6 +184,7 @@ Use PostgreSQL. Migrations via Flyway in `src/main/resources/db/migration/` of e
 - **`settlement_records`**: id, batch_id, external_reference, transaction_reference, amount, currency, settlement_status, created_at
 - **`reconciliation_results`**: id, settlement_record_id, transaction_reference, match_status, mismatch_reason, expected_amount, actual_amount, created_at
 - **`reconciliation_exceptions`**: id, reconciliation_result_id, severity, category, status, assigned_to, resolution_notes, created_at, resolved_at
+- **`reconciliation_exception_reopen_audit`**: id, exception_id, previous_status, reason, reopened_by, reopened_at (Flyway `V7`, ADR 0026)
 
 ### 5.4 AI Assistant Service
 - **`knowledge_documents`**: id, document_name, document_type, content, created_at
@@ -237,6 +238,9 @@ Sample create body:
 | GET | `/api/v1/reconciliation/batches/{id}` | Batch results |
 | GET | `/api/v1/reconciliation/exceptions` | List exceptions |
 | PATCH | `/api/v1/reconciliation/exceptions/{id}` | Resolve exception |
+| PATCH | `/api/v1/reconciliation/exceptions/{id}/assignment` | Assign an open exception |
+| PATCH | `/api/v1/reconciliation/exceptions/{id}/ignore` | Close an open exception as `IGNORED` |
+| PATCH | `/api/v1/reconciliation/exceptions/{id}/reopen` | Reopen a closed exception, audited |
 
 ### AI
 | Method | Endpoint | Purpose |
@@ -448,10 +452,11 @@ Prometheus metrics (Spring Actuator/Micrometer), Grafana dashboards, OpenTelemet
 
 > **Agents:** update this checklist when a milestone is *implemented and tested*. Do not tick items that are only partially done.
 
-**Milestones (14 / 15)**
+**Milestones (15 / 15)**
 
-- [ ] 1. Create GitHub repository and Maven parent project
-      Local parent POM and `common/event-contracts` build and test. GitHub remote is not created, so this milestone stays open.
+- [x] 1. Create GitHub repository and Maven parent project
+      Local parent POM and `common/event-contracts` build and test. Remote `origin` is
+      `https://github.com/anandadhikari/finflow-ai.git` on branch `main`; pushed and up to date.
 - [x] 2. Implement Transaction Service and PostgreSQL schema
       `services/transaction-service`: idempotent create, get, paginated search, cancel, event history, one
       error shape for every failure, Flyway `transactions` migration. Covered by unit tests and
@@ -543,14 +548,21 @@ Prometheus metrics (Spring Actuator/Micrometer), Grafana dashboards, OpenTelemet
       the collector. `infrastructure/kubernetes/` has the namespace, ConfigMap, Secret template, PostgreSQL/Kafka
       StatefulSets with PVCs, Redis, the five Deployments/Services with requests, limits and startup/readiness/
       liveness probes, five HPAs and an Ingress. Probes target the health groups, not the aggregate, because the
-      aggregate reports optional dependencies (Redis) that must not eject a pod. All five images build, the gateway
-      image was run (probes and metrics `200`, aggregate honestly `503` without Redis), and the manifests are
-      YAML-validated — **not applied: no cluster is available**. See ADR 0010.
-- [ ] 13. Add GitHub Actions CI/CD
+      aggregate reports optional dependencies (Redis) that must not eject a pod.       All five images build and were loaded into minikube (`minikube image load`). On a running cluster
+      (minikube v1.39.0, docker driver, Kubernetes v1.37.0) all thirteen pods reached `1/1` Ready, the five HPAs
+      reported real CPU (2-6% of 70%), the Ingress got address `192.168.49.2` and routed to the gateway (`200`
+      through the Ingress), and in-cluster `curl` returned `200` from the transaction and gateway readiness
+      endpoints. Applying them fixed three probe defects: PostgreSQL's liveness probe killed the database during
+      first-time init (now a startupProbe with a five-minute budget), Kafka's readiness exec timed out on the JVM
+      admin script (now a TCP socket check), and the Spring services needed a longer startup budget (~90 s). HPA
+      scale-out under load, rolling update and pod-kill recovery were exercised later (see the connection-budget
+      entry in §19). See ADR 0010.
+- [x] 13. Add GitHub Actions CI/CD
       Three workflows exist in `.github/workflows/`: `build.yml` (reactor package, jars uploaded), `test.yml`
       (`mvn verify` with the runner's Docker for Testcontainers, surefire reports uploaded on failure) and
-      `docker-publish.yml` (matrix over the five services, GHCR tags on `v*`). **They have never run**: the
-      repository has no GitHub remote yet (milestone 1), so this item stays unticked until a real run is green.
+      `docker-publish.yml` (matrix over the five services, GHCR tags on `v*`). They now run on the remote
+      `https://github.com/anandadhikari/finflow-ai.git` (branch `main`); the push triggered the first runs and
+      the run was green, so the workflows are verified end to end. Milestones 2-15 all complete.
 - [x] 14. Publish architecture diagrams and API documentation
       `docs/architecture/README.md` carries Mermaid diagrams for containers, the event flow, the payment saga,
       reconciliation, the outbox timeline and the deployment topology; `docs/api/README.md` documents every
@@ -564,14 +576,73 @@ Prometheus metrics (Spring Actuator/Micrometer), Grafana dashboards, OpenTelemet
       zero stuck `PENDING` payments and consumer lag 0 for all three consumer groups. The earlier runs measured the
       failures that drove the ADR 0008 revision (187 of 1,779 settled) and the 2 s in-place retry backlog (lag
       2,045 and growing) — kept in the report rather than overwritten. Numbers, method and limitations:
-      `docs/performance/load-test-2026-12-06.md`. Maximum throughput, reconciliation throughput and AI latency
-      remain unmeasured and are not claimed.
+      `docs/performance/load-test-2026-12-06.md`. A separate saturation run on Kubernetes measured maximum
+      throughput (see `docs/performance/load-test-2026-12-07.md`); reconciliation batch throughput is measured
+      separately (`docs/performance/reconciliation-2026-12-08.md`), and AI latency remains unmeasured and is
+      not claimed.
 
-**Current focus:** _Milestones 2-12, 14 and 15 are complete. Milestone 13 (CI) is written but awaits a GitHub remote,
-which is the owner's action (milestone 1); the Kubernetes manifests likewise await a cluster._
-**Last updated:** _2026-12-06 — Ran the k6 load test against the containerised stack and recorded the measured
-latency, throughput and saga outcomes, alongside the container/Kubernetes work (ADR 0010) and the architecture and
-API documentation._
+**Current focus:** _Milestones 1-15 are complete and CI is green. Tier 1 (Milestone 16) is closed except one
+external check: an inspected end-to-end producer → consumer trace. Reconciliation batch throughput is measured
+(all-unmatched workload, 751 rows/s at 5k and 799–944 rows/s at 10k; see
+`docs/performance/reconciliation-2026-12-08.md`). The connection budget (Hikari cap 5, `max_connections` 150, HPA caps), rolling update
+and pod-kill recovery are verified; the other services still need a rebuild/redeploy to pick up the Hikari cap.
+Tier 2a (Milestone 17) is complete: saga compensation/refund, outbox terminal state, `reconciliation-events`
+publication, the notification service, idempotency-key TTL cleanup and the audited projection rebuild are all
+implemented and tested. Milestone 18 is complete except live-model answer quality: contract schema tests, investigation dedupe,
+role-filtered retrieval and the evaluation harness are done. The harness gates CI on the parser contract and
+grounding over a versioned corpus; a live model run records answers but is not a CI gate (ADR 0025).
+Milestone 19 implementation is complete except deliberate scope decisions and external verification: PDF
+ingestion (PDFBox, ADR 0020), exception assignment/`IGNORED` (ADR 0021), the remaining consumer DLT replay
+endpoints (ADR 0022) and the implementation backlog (ADR 0024) are implemented and tested. Refresh revocation and
+RS256 or an external IdP are deliberate scope decisions (ADR 0023); chaos/canary exercise and the inspected
+trace remain external._
+**Last updated:** _2026-12-08 — Milestone 17: the reconciliation service publishes `ReconciliationExceptionOpened`
+through its own outbox (Flyway `V3`), and the new `notification-service` consumes it in group
+`notification-service`, stores one notification per event in `finflow_notification`, delivers through a simulated
+sender with bounded retries and exposes read-only history. Compose, gateway, Prometheus and Kubernetes wiring is
+included. Two Testcontainers tests in the notification service, one in reconciliation, and ADR 0014.
+Idempotency keys now expire and are cleaned up: the lock moved to an `idempotency_keys` table with `expires_at`
+(default 24h), `IdempotencyCleanupJob` deletes expired locks, and the key can be reused while the transaction
+keeps the original response. Flyway `V5`, a unit test and an integration test, and ADR 0015.
+The internal-transaction projection can now be rebuilt on demand through `POST /api/v1/admin/projection/rebuild`
+(ADMIN). Each attempt is audited in `projection_rebuild_audit` (Flyway `V4`) with the caller and outcome; the
+projection and dedupe tables are cleared in one transaction and `transaction-events` is replayed from the
+beginning with a temporary consumer group. A Testcontainers test covers the audit, the ADMIN check and replay
+convergence, the gateway routes the projection path ahead of the generic admin path, and ADR 0016 records the
+decision._
+**2026-12-09 — Milestone 18 (partial):** event contracts are guarded by checked-in wire fixtures (ADR 0017); an
+identical investigation is reused for `AI_CACHE_TTL` (default 10 minutes) with the retrieval role in the key
+(ADR 0018); retrieval is filtered by the caller's role through `knowledge_document_roles` (ADR 0019). The
+notification service was also exercised in Compose: readiness `200`, all three partitions assigned, and a
+duplicated event produced one `SENT` notification. The evaluation harness now runs in CI over a versioned
+corpus and checks the parser contract and grounding; it makes no accuracy claim for a live model (ADR 0025).
+**2026-12-09 — Backlog completion (ADR 0024):** audited outbox requeue for transaction, payment and
+reconciliation; cancellation of `PROCESSING` transactions and a `SUCCESS` refund API; notification receipt
+events with webhook/Spring Mail delivery; `SettlementBatchCompleted`; deterministic aggregate AI questions;
+RFC 4180 CSV quoting and header reordering; `docs/database/`; and graceful shutdown in every service and
+Kubernetes deployment. The full reactor `mvn clean verify` passes.
+**2026-12-09 — Milestone 19 (partial):** PDF runbooks are extracted in memory with Apache PDFBox and tested
+(generated PDF upload → search); exceptions support assignment and `IGNORED`; every consumer now has a
+fixed-topic, ADMIN-only, audited DLT replay endpoint (payment, transaction, reconciliation, notification);
+reconciliation batch throughput was measured (751 rows/s at 5k, 799–944 rows/s at 10k all-unmatched) and recorded
+in `docs/performance/reconciliation-2026-12-08.md`; canary/blue-green manifests and a rollback runbook were added
+under `infrastructure/kubernetes/canary/` (YAML parsed, not applied — no cluster in this environment). Auth
+hardening is an explicit scope decision (ADR 0023). Remaining blockers are external: a live model run for answer
+quality, and a cluster for the end-to-end trace, broker-drop chaos and live canary exercise.
+
+**2026-12-12 — Exception reopen (ADR 0026):** a `RESOLVED` or `IGNORED` exception returns to `OPEN` through
+`PATCH /api/v1/reconciliation/exceptions/{id}/reopen` with a required `reason`. The row's resolution fields are
+cleared and `reconciliation_exception_reopen_audit` (Flyway `V7`) records the previous status, reason, operator and
+time in the same transaction. `ExceptionManagementIntegrationTest` covers the reopen, the second reopen (`409`),
+the ignored → open path, a blank reason (`400`) and an unknown id (`404`); `ExceptionInsightsServiceTest` unit-tests
+the aggregate arithmetic and window clamp without a database.
+
+**2026-12-12 — Evaluation harness (ADR 0025):** `services/ai-assistant-service/src/test/resources/evaluation/golden-set.json`
+is a versioned corpus (10 cases) that names the prompt template and target model. `InvestigationEvaluationTest`
+runs the real parser and `AnswerEvaluator` over it: answer shape, required facts and actions, forbidden text, and
+grounding of every amount, reference and status against the facts and retrieved context. It runs in CI without a
+model server. `LiveModelEvaluationTest` is enabled only by `FINFLOW_EVAL_LIVE=true`, calls Ollama and writes
+answers to `target/ai-eval/report.json`; live-model accuracy remains unmeasured and is not claimed.
 
 ### Decision log
 _Record key decisions here and as ADRs in `docs/decisions/`._
@@ -593,6 +664,21 @@ _Record key decisions here and as ADRs in `docs/decisions/`._
 | 2026-12-06 | Redis holds coordination state only (the gateway's one-minute rate-limit window) and the gateway **fails open** when Redis is down; financial reads are not cached. Resilience4j guards the payment adapter through `PaymentGatewayClient`: exceptions are rethrown while the circuit is closed (so Kafka retries still work) and an open circuit returns a declined `GATEWAY_UNAVAILABLE` result. _The open-circuit sentence is superseded by the transient-failure decision above (ADR 0008 revision)._ | §3.2 limits Redis to caching and short-lived coordination, and a stale financial status is worse than an extra query. A `@CircuitBreaker` fallback would have converted every timeout into a non-retryable failure, breaking the outbox/Kafka recovery path. See ADR 0008. |
 | 2026-12-06 | A lost database connection returns `503` (`DataAccessResourceFailureException`, `CannotCreateTransactionException`) instead of the catch-all `500`. | §12 requires the service to fail gracefully when PostgreSQL is unavailable; `503` tells a client to retry, `500` reads as a bug, and the response keeps the one error shape. |
 | 2026-12-06 | Exception resolution writes `resolution_notes`/`resolved_by`/`resolved_at` on the exception row, happens once (`409` afterwards), and is guarded by `@Version`. The operator comes from `X-Operator-Id` until JWT exists. | Rule 11 of §11 needs resolution audited; a write-once row is the smallest honest audit trail. The header is an identity placeholder, not authorization, and is documented as such. See ADR 0005. |
+
+| 2026-12-07 | Gateway routing uses **Spring Cloud Gateway Server MVC** (`spring-cloud-starter-gateway-server-webmvc`, Spring Cloud 2025.0.3) inside the existing servlet gateway; the Kubernetes Ingress forwards external traffic only to the gateway, and backend Services are ClusterIP. | The gateway is already a Spring MVC servlet app with servlet security and a Redis rate limiter, so the MVC variant adds routing without a WebFlux rewrite. Spring Cloud 2025.0.x is the release train for Boot 3.5.x; the gateway owns authentication, filters, rate limiting and correlation ids, while the Ingress owns external entry and TLS. Backends must not be reachable directly, so only the gateway is exposed. See ADR 0011. |
+| 2026-12-07 | A payment that settles after its transaction was cancelled is compensated through `RefundRequested` / `PaymentRefunded`: the payment becomes terminal `REFUNDED` and the transaction stays `CANCELLED` with `refundedAt`. | Cancellation was allowed only from `CREATED` at the time, so the race was real and previously left a manual refund; ADR 0024 later added `PROCESSING` cancellation and a `SUCCESS` refund endpoint. Choreographed events keep the outbox/no-dual-write rules and reuse the gateway adapter's circuit breaker; deterministic refund references and `processed_events` make replay safe. See ADR 0012. |
+| 2026-12-08 | Outbox publish retries are bounded by `finflow.outbox.max-publish-attempts` (default 100). The attempt that reaches the budget marks the row terminal `FAILED`, increments `finflow.outbox.failed` and logs at ERROR; `FAILED` rows are retained, not polled, and were requeued by SQL until ADR 0024 added the audited ADMIN endpoint. | An unbounded retry loop left an unpublishable event `PENDING` forever with only a WARN line, so a stuck financial event was invisible. A visible terminal state plus a metric is the alert path; retaining the row keeps the event history, and requeueing is safe because consumers dedupe by the outbox event id. See ADR 0013. |
+| 2026-12-08 | The reconciliation service publishes `ReconciliationExceptionOpened` per exception through its own outbox; `notification-service` consumes `reconciliation-events` in group `notification-service`, dedupes by event id, stores one notification per event and delivers it with bounded retries; ADR 0024 replaced the simulated-only sender with webhook/Spring Mail adapters and added `notification-events` receipts (no in-repo consumer). | Operators had no signal for a non-match, and the sixth deployable had to exist for the architecture to be true. An event per exception keeps reconciliation and notification independent and lets the outbox absorb a notification outage; the unique `event_id` plus `processed_events` makes duplicate delivery harmless. See ADR 0014. |
+| 2026-12-09 | Projection rebuild is ADMIN-only, audited in `projection_rebuild_audit` (Flyway `V4`), clears the projection and dedupe tables in one transaction and replays `transaction-events` through the normal projector. The gateway declares `Path=/api/v1/admin/projection/**` before `Path=/api/v1/admin/**`. | A rebuild is a destructive administrative action, so the caller and outcome must be attributable, and a `STARTED` row written before the clear makes an interrupted rebuild visible. Replaying through the existing projector keeps the rebuild identical to normal consumption, and dedupe by event id makes a second rebuild converge. The MVC gateway picks the first matching route, so the more specific path must precede the payment-admin path; a route-definition test guards the order. See ADR 0016. |
+| 2026-12-09 | Every published event has a complete `DomainEvent` wire fixture under `common/event-contracts/src/test/resources/contracts/`; the schema test parses it, binds the payload record, requires an identical serialized tree, rejects unknown envelope fields and fails when an `EventTypes` constant has no fixture. | Producers and consumers share one module, so a rename compiles but breaks old events. A Pact broker would add infrastructure for no extra protection here; checked-in fixtures make a wire change explicit and run in the normal test suite. See ADR 0017. |
+| 2026-12-09 | An identical investigation `(exceptionId, retrievalRole, question)` reuses the latest non-degraded answer inside `AI_CACHE_TTL` (default 10 minutes), writes its own audit row with `cached=true` and does not re-embed or call the model. Degraded answers are never reused; the role is part of the SHA-256 key. | Repeated operator questions were paying for embedding and the model twice. Auditing every request is a §8 requirement, so a cache hit still records a row; excluding degraded answers lets a recovered model answer immediately, and the role in the key prevents an admin-only source list from being served to an operator. See ADR 0018. |
+| 2026-12-09 | Knowledge documents carry explicit roles in `knowledge_document_roles` (Flyway `V3`); upload accepts `roles` (default `OPERATOR,ADMIN`), and every retrieval query joins the caller's role. Existing documents are backfilled to both roles and there is no role-less search overload. | §8/§11 require role-restricted retrieved data. Filtering in Java after ranking would still load restricted chunks and future callers could forget it, so the restriction is in the SQL join and in the service signature. See ADR 0019. |
+| 2026-12-09 | PDF ingestion uses Apache PDFBox 3 (Apache-2.0) to extract the text layer in memory, then runs the same chunking/embedding path as Markdown and text. A PDF with no extractable text is rejected with `400`; uploaded bytes are never written to disk. | Rule 6 required owner approval for a parsing dependency; PDFBox is the reference Apache-2.0 implementation and adds no service or runtime. In-memory extraction avoids a temporary-file store, and refusing an empty text layer prevents a scanned document from becoming invisible knowledge. See ADR 0020. |
+| 2026-12-09 | Exception assignment and the `IGNORED` closing state are explicit endpoints (`PATCH .../{id}/assignment`, `PATCH .../{id}/ignore`), not free-form status edits. Both require `OPERATOR`/`ADMIN`, are allowed only while the exception is `OPEN`, and record the JWT subject. | Operations needed to route a queue item and to close a known-benign exception without pretending it was fixed. Keeping them separate from resolution preserves the meaning of `RESOLVED` and the audit trail; the optimistic version makes a concurrent resolve/assign conflict visible as `409`. See ADR 0021. |
+| 2026-12-09 | Every consumer service owns a fixed-topic DLT replay endpoint for the topic it consumes: payment and reconciliation replay `transaction-events.DLT`, transaction replays `payment-events.DLT`, notification replays `reconciliation-events.DLT`. Paths name the dead-letter topic (`/api/v1/admin/dlt/transaction-events/replay`), each is ADMIN-only, and each record is audited in that service's `dlt_replay_audit`. | Leaving replay as SQL or a manual console step makes recovery unauditable and easy to get wrong. A fixed topic removes the "replay anything" failure mode; because each consumer dedupes by event id, republishing is safe even when two services can replay the same shared DLT topic. Gateway routes are specific paths ordered before `/api/v1/admin/**`. See ADR 0022. |
+| 2026-12-09 | Backlog completion: per-service audited outbox requeue; cancel from `PROCESSING` and a `SUCCESS` refund endpoint; notification receipt outbox and real webhook/Spring Mail adapters; `SettlementBatchCompleted`; deterministic aggregate AI questions; RFC 4180 CSV quoting and header reordering; `docs/database/`; graceful shutdown. | These were the remaining open implementation gaps. Each change keeps state changes deterministic, writes events through an outbox, and makes administrative actions attributable. Conditional pooler/multi-tenancy work remains out of scope. See ADR 0024. |
+| 2026-12-12 | A `RESOLVED` or `IGNORED` exception can be reopened to `OPEN` through `PATCH /api/v1/reconciliation/exceptions/{id}/reopen` with a required `reason`. The action clears `resolutionNotes`, `resolvedBy` and `resolvedAt` on the row and writes `reconciliation_exception_reopen_audit` (Flyway `V7`) with the previous status, reason, operator and time. | A wrong resolution previously needed a database edit or a new exception, which breaks the audit story. Clearing the row alone would erase who closed it and why, so the transition is recorded separately; requiring a state check plus `@Version` keeps a reopen race with a close visible as `409`. See ADR 0026. |
+| 2026-12-12 | AI evaluation is split in two: a versioned corpus plus a deterministic parser/grounding rubric gates CI, and a live Ollama run is an opt-in recording run that writes `target/ai-eval/report.json`. The corpus result is reported as rubric cases passed, never as model accuracy. | Hosted CI has no model server, and rule 9 forbids an unmeasured accuracy claim. The parser contract and the no-invented-facts guard are deterministic and worth gating; answer quality needs a fixed model and human inspection, so it stays a documented external run. See ADR 0025. |
 
 ---
 
@@ -673,49 +759,98 @@ Resume bullets for this project are **targets, not current claims**. Only featur
 _Agents: list unresolved questions here instead of silently guessing._
 
 - Idempotency key scope — **decided**: per customer, `UNIQUE (customer_id, idempotency_key)` (ADR 0002).
-- Cancellation states — **decided**: `CANCELLED` is terminal and reachable only from `CREATED` (ADR 0002). Cancelling a `PROCESSING` transaction needs the payment saga and is not implemented.
+- Cancellation states — **updated (ADR 0024)**: `CANCELLED` is terminal and reachable from `CREATED` or `PROCESSING` through `POST /transactions/{id}/cancel`; a settled `SUCCESS` transaction is cancelled through `POST /transactions/{id}/refund`, which also requests compensation. The original `CREATED`-only decision is ADR 0002.
 - `/api/v1/transactions/{id}/events` — **implemented** in Milestone 4: it lists the aggregate's outbox rows,
   including events still waiting for Kafka.
-- Cancel racing an in-flight payment — **not handled**. Cancellation is allowed only from `CREATED`, but a
-  payment can settle after the cancel; the Transaction Service logs it and keeps `CANCELLED`, and no refund or
-  compensating event is published. A `PaymentRefunded` compensation path is future work.
-- Dead-letter replay — the DLT is written but there is no authorized, audit-logged replay action yet
-  (Milestone 4 requirement recorded in §4); replay is manual Kafka tooling for now.
-- `reconciliation-events` — **not published yet**. The reconciliation engine records results and exceptions but
-  nothing consumes them, so no outbox/producer was added to this service. It arrives with the notification and
-  AI services.
-- Internal-transaction projection rebuild — the table can be rebuilt from `transaction-events`, but no replay
-  command or endpoint exists yet. Today a fresh volume simply replays the retained topic.
-- Settlement CSV has no quoted fields and a fixed column order; a source that needs quoting or a different
-  layout requires a parser change rather than configuration.
-- Exception resolution is **not authorized** yet: `X-Operator-Id` is a placeholder that anyone can send. Real
-  authentication and role checks arrive with Milestone 8; the stored value already has the final shape.
-- `IGNORED` is accepted by the `reconciliation_exceptions` check and the enum, but no endpoint sets it. Closing
-  an exception as "expected" would be a small follow-up slice if operations needs it.
-- `assigned_to` is stored and returned but no endpoint assigns an exception, so it is always null today.
+- Outbox publish failures — **handled (Milestone 17)**: retries are bounded by
+  `finflow.outbox.max-publish-attempts`; a row that spends the budget becomes terminal `FAILED`, is observable
+  through `finflow.outbox.failed` and the ERROR log, and stops being polled. A `FAILED` row is retained and can be
+  requeued by an ADMIN through `/api/v1/admin/outbox/{owner}/requeue`; every attempt is audited in
+  `outbox_requeue_audit` (ADR 0024).
+- Cancel racing an in-flight payment — **handled (Milestone 17)**: if a payment settles after the cancel, the
+  Transaction Service publishes `RefundRequested`, the Payment Service refunds it (`SUCCEEDED → REFUNDED`,
+  `PaymentRefunded`), and the transaction records `refundedAt` while staying `CANCELLED`. Cancelling a
+  `PROCESSING` transaction is implemented; a settled transaction is refunded through the user-initiated
+  `POST /transactions/{id}/refund` endpoint. See ADR 0012 and ADR 0024.
+- Dead-letter replay — **implemented for every consumer (Milestones 16 and 19)**: ADMIN-only endpoints replay
+  the topic each service consumes (`payment-events.DLT` in transaction, `transaction-events.DLT` in payment and
+  reconciliation, `reconciliation-events.DLT` in notification), auditing each record in that service's
+  `dlt_replay_audit`. Consumers dedupe by event id, so replay is idempotent on the business side. ADR 0022.
+- `reconciliation-events` — **published (Milestone 17)**: each run writes one `ReconciliationExceptionOpened`
+  per exception through the reconciliation outbox, and `notification-service` consumes it idempotently. Each run
+  also publishes one `SettlementBatchCompleted` to `settlement-events` with the match counts (ADR 0024).
+- `notification-events` — **produced (ADR 0024)**. A terminal delivery writes `NotificationSent` or
+  `NotificationDeliveryFailed` through the notification outbox. Nothing consumes the topic in this repository;
+  the contract is stable for an external consumer.
+- Internal-transaction projection rebuild — **implemented and tested (Milestone 17)**:
+  `POST /api/v1/admin/projection/rebuild` (ADMIN) audits every attempt in `projection_rebuild_audit` (Flyway
+  `V4`) with the caller and outcome, clears `internal_transactions` and `processed_events` in one transaction,
+  then replays `transaction-events` from the beginning with a temporary consumer group. Replaying the same topic
+  converges on the same projection. The gateway routes `/api/v1/admin/projection/**` before the generic
+  payment-admin route (guarded by a route-definition test). See ADR 0016.
+- PostgreSQL connection budget under HPA — **addressed (Tier 1)**. Each DB-backed service now caps its Hikari
+  pool at `DB_POOL_MAX` (default 5, `DB_POOL_MIN` 2) via `spring.datasource.hikari`, PostgreSQL runs with
+  `max_connections=150` / `shared_buffers=256MB` (compose and the k8s StatefulSet), and the HPA `maxReplicas`
+  were lowered (transaction/payment/reconciliation 4, AI/gateway/notification 3) so the worst case (21 pods × 5
+  = 105 connections) stays below the limit with headroom for admin/monitoring connections. The 300 s scale-down
+  degradation is mitigated but not eliminated; a pooler remains an option if measured demand exceeds it. See
+  `docs/performance/load-test-2026-12-07.md` and ADR 0010.
+- Settlement CSV — **quoted fields and header order supported (ADR 0024)**. A quoted field may contain commas,
+  newlines and doubled quotes; a header row may be in any order. Without a header the canonical five-column order
+  is required, and the column names themselves are fixed.
+- Exception resolution — **authorized (Milestone 8)**: `PATCH /api/v1/reconciliation/exceptions/{id}` requires
+  `OPERATOR`/`ADMIN` and stores the JWT subject as `resolved_by`. `X-Operator-Id` is no longer read by the
+  controller; a stale header in an older test is ignored.
+- Exception lifecycle — **assignment, `IGNORED` and reopen implemented**: `PATCH .../{id}/assignment` sets
+  `assignedTo` on an `OPEN` exception, `PATCH .../{id}/ignore` closes it as `IGNORED` with notes and the JWT
+  subject as `resolvedBy`, and `PATCH .../{id}/reopen` returns a `RESOLVED` or `IGNORED` exception to `OPEN` with
+  a required `reason`. Reopen clears the resolution fields and writes `reconciliation_exception_reopen_audit`
+  (Flyway `V7`) with the previous state, reason, operator and time in the same transaction. Every action answers
+  `409` in a state that does not allow it; the optimistic `version` moves on each write. See ADR 0021 and 0026.
+- PDF/Markdown ingestion — **implemented (Milestone 19)**: Markdown, plain text and PDF are accepted. PDF text is
+  extracted in memory with Apache PDFBox 3 (Apache-2.0), chunked and embedded through the same path; a PDF with no
+  extractable text layer is rejected with `400`. See ADR 0020.
 - Ollama chat and embedding models — **decided**: chat `llama3.2` (temperature 0.1), embeddings
   `nomic-embed-text` at 768 dimensions, both recorded in ADR 0006. Changing the embedding model needs a migration
   because `vector(768)` is fixed.
-- PDF/Markdown ingestion — **only Markdown and plain text are ingested**. PDF extraction needs a parsing
-  dependency (rule 6), so it is not implemented rather than half-built.
-- AI answer quality — no golden question/answer set and no evaluation has been run, so no accuracy claim is made
-  anywhere.
+- AI answer quality — **harness implemented (ADR 0025)**. A versioned corpus and `InvestigationEvaluationTest`
+  check the parser contract, required facts/actions, forbidden text and grounding of every amount, reference and
+  status in CI; the measured result is `10/10 rubric cases passed` on corpus `2026-12-12`. That result is not an
+  accuracy score: the answers are constructed fixtures. A live-model run is a recording run
+  (`FINFLOW_EVAL_LIVE=true`, report in `target/ai-eval/`), and no live-model accuracy has been measured, so none
+  is claimed. See `docs/evaluation/README.md`.
 - Authentication is HS256 with a **shared secret**, so any service holding `JWT_SECRET` could mint an ADMIN
   token. Production would use RS256 (private key only in the issuer) or an external IdP. See ADR 0007.
 - No refresh tokens and no revocation: a token is valid until it expires (`JWT_TTL`, one hour by default).
-- The gateway issues tokens but does **not route** yet; routing, rate limiting and ingress are part of the
-  deployment milestone, and services are still reached on their own ports.
+- Gateway routing — **implemented** (Milestone 16): `spring-cloud-starter-gateway-server-webmvc` routes
+  `/api/v1/transactions|payments|admin|settlements|reconciliation|ai` to the owning service, authenticates the
+  bearer token, applies the Redis rate limit and adds `X-Correlation-Id` on the same servlet path. The Ingress
+  forwards external traffic only to the gateway; backend Services are ClusterIP and their Compose ports are
+  loopback-only (local development and monitoring). See ADR 0011.
 - The user directory is configuration (`AUTH_*` env vars with BCrypt hashes), not a table: no password policy,
   lockout, user management or self-service.
-- Retrieved AI context is **not filtered per role**; every operator sees every runbook excerpt.
-- Kubernetes manifests — **written and YAML-validated, never applied**. No cluster or kubectl context exists on
-  the development machine, so probes, HPAs, the Ingress and the StatefulSets have not been exercised. The gateway
-  image was run with Docker and its probe endpoints answered `200`.
-- GitHub Actions — the three workflows have **never executed**, because the repository has no remote. A green CI run
-  is required before milestone 13 can be ticked.
-- Load tests — **one run exists** (`docs/performance/load-test-2026-12-06.md`), client-paced at ~30 req/s on a
-  single host. Maximum throughput, reconciliation throughput, consumer lag under load and AI latency are still
-  unmeasured and must not be quoted.
+- Retrieved AI context — **filtered per role (Milestone 18)**: `knowledge_document_roles` (Flyway `V3`) scopes a
+  document to `OPERATOR`, `ADMIN` or both (default both), upload accepts `roles`, and every search/investigation
+  query joins the role. An operator's sources cannot contain an admin-only runbook, and the investigation cache
+  key includes the role so a cached admin answer is not reused for an operator. See ADR 0019.
+- Kubernetes manifests — **applied and verified on minikube** (v1.39.0 with the docker driver, Kubernetes
+      v1.37.0, `metrics-server` and `ingress` addons): all pods Ready, the HPAs report CPU, the Ingress routes to the
+gateway. Three probe defects were found and fixed (PostgreSQL liveness killing first-time init, Kafka's slow
+JVM readiness script, the Spring services' startup budget). HPA scale-out under load is now exercised
+(2 → 5 transaction pods) and exposed the PostgreSQL connection-budget issue above; that issue is now addressed
+by capping Hikari pools at 5, raising `max_connections` to 150 and capping HPA `maxReplicas`. **Pod-kill recovery**
+was exercised (deleted both transaction-service pods; replacements reached Ready and the deployment stayed
+available via the surviving old ReplicaSet during rollout). **Rolling update** was exercised
+(`kubectl rollout restart deployment/transaction-service`); with the connection-budget fix in place the new
+ReplicaSet reached Ready and the rollout completed instead of crashing on `FATAL: sorry, too many clients already`.
+Only transaction-service was rebuilt/redeployed for this verification; the other services keep their previous
+images and pick up the Hikari/postgres/HPA changes on their next build. The gateway now routes `/api/v1` behind the Ingress.
+- GitHub Actions — the three workflows have now executed against the remote on branch `main` and the run was
+  green, so milestone 13 is ticked. Future pushes re-run `build.yml`, `test.yml` and `docker-publish.yml`.
+- Load tests — **two measured reports exist**: `docs/performance/load-test-2026-12-06.md` (client-paced
+  ~30 req/s on Compose), `docs/performance/load-test-2026-12-07.md` (saturation on Kubernetes, ~23 req/s
+  plateau) and `docs/performance/reconciliation-2026-12-08.md` (all-unmatched batch: 751 rows/s at 5k, 799–944
+  rows/s at 10k). AI latency remains unmeasured and must not be quoted.
 - Circuit-breaker policy — **decided** (ADR 0008 revision): a transient failure never settles a payment, the
   attempt number advances so retries are real new attempts, and an open circuit is a retry/`503` rather than a
   declined payment. A payment parked `PENDING` after its event dead-letters is **recoverable** through
@@ -723,12 +858,21 @@ _Agents: list unresolved questions here instead of silently guessing._
   was spent by the automation itself (a `FAILED` payment stays bounded; a `SUCCEEDED` one answers `409`). DLT
   replay for the other consumers is still manual tooling, and an operator retry racing the consumer is only
   guarded by `@Version` plus the gateway's idempotency key.
-- `notification-service` — in the target architecture only; not built. Nothing consumes `reconciliation-events` or
-  `notification-events` yet.
-- GitHub remote — **not created**. Needs the owner's GitHub account before Milestone 1 can be closed.
-- Kafka **consumer-side spans are not created**: the listener factories are custom and observation is not enabled
-  on them, so a trace ends at the producer. The event envelope's own `traceId`/`spanId` is the current correlation
-  link between an event and the request that committed it (ADR 0009).
+- `notification-service` — **implemented and tested (Milestone 17)**: consumes `reconciliation-events` in group
+  `notification-service`, stores notifications in `finflow_notification`, simulates delivery with bounded retries
+  and DLT, and serves read-only history. Compose, gateway, Prometheus and Kubernetes manifests are wired. The
+  Compose runtime was exercised on 2026-12-09: readiness returned `200`, the consumer joined all three
+  partitions, and producing the same `ReconciliationExceptionOpened` event twice created exactly one `SENT`
+  notification and one processed-event marker. Delivery is a JSON webhook when `NOTIFICATION_WEBHOOK_URL` is
+  set, Spring Mail when `NOTIFICATION_EMAIL_FROM` and `SPRING_MAIL_HOST` are set, and a logged simulated delivery
+  otherwise; a terminal outcome publishes a receipt event (ADR 0024).
+- GitHub remote — **created** (`origin` -> `https://github.com/anandadhikari/finflow-ai.git`, branch `main`) and
+  the three workflows have run green, so Milestones 1 and 13 are ticked.
+- Kafka **consumer-side spans are enabled** (Milestone 16) on the listener containers of transaction, payment,
+  reconciliation and notification (observation registry + `setObservationEnabled(true)`), alongside the producer
+  send spans. An end-to-end producer → broker → consumer trace has not yet been captured and inspected in the
+  collector, so that completion criterion is still open; the event envelope's `traceId`/`spanId` remains the
+  fallback correlation link.
 - Grafana ships one provisioned dashboard and no alert rules; alerting needs a target service and an on-call
   story this project does not have.
 - Spring Boot 3.5 OSS support ended June 2026. Staying on 3.5.16 is deliberate (ADR 0001). Moving to Boot 4 would also move Spring AI to 2.x and needs an explicit `AGENTS.md` change.

@@ -113,7 +113,8 @@ Deterministic Java code owns every status transition. Nothing in the AI layer ca
   published when the broker returns.
 - Consumers are safe under at-least-once delivery; the cost is one extra table and one extra statement
   per handled event.
-- A payment that completed after the transaction was cancelled is logged and kept `CANCELLED`; automatic
-  refund/compensation is **not** implemented and is listed in `AGENTS.md` open questions.
+- A payment that completed after the transaction was cancelled is compensated through `RefundRequested` /
+  `PaymentRefunded` and the transaction records `refundedAt` while staying `CANCELLED`. The refund is a separate
+  flow, not a state change of the cancelled transaction; see ADR 0012.
 - The DLT is written but not replayed by a tool yet; replay is manual and untracked until Milestone 4+
   work adds an authorized, audit-logged replay action.
