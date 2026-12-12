@@ -3,6 +3,8 @@ package com.finflow.transaction.outbox;
 import com.finflow.common.events.DomainEvent;
 import com.finflow.common.events.DomainEventMapper;
 import com.finflow.common.events.TraceContext;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -19,9 +21,14 @@ import java.util.concurrent.TimeUnit;
  * Publishes one locked batch of outbox rows.
  *
  * <p>Rows are locked with {@code FOR UPDATE SKIP LOCKED} for the duration of the batch, so concurrent
- * publisher instances never claim the same row. A failed publish leaves the row {@code PENDING} with an
- * incremented attempt counter; the next poll retries it, which is how the system survives Kafka being
- * unavailable while a transaction still commits.
+ * publisher instances never claim the same row. A failed publish increments the attempt counter and leaves the
+ * row {@code PENDING} for the next poll, which is how the system survives Kafka being unavailable while a
+ * transaction still commits.
+ *
+ * <p>The retries are bounded: the attempt that reaches {@code finflow.outbox.max-publish-attempts} moves the row
+ * to the terminal {@code FAILED} state. A terminal row stops being polled, increments
+ * {@code finflow.outbox.failed}, and is logged at ERROR with its aggregate, so it cannot sit {@code PENDING}
+ * forever without anyone noticing.
  */
 @Component
 public class OutboxBatchPublisher {
@@ -33,17 +40,25 @@ public class OutboxBatchPublisher {
     private final Clock clock;
     private final int batchSize;
     private final long sendTimeoutMs;
+    private final int maxPublishAttempts;
+    private final Counter failedRows;
 
     public OutboxBatchPublisher(OutboxEventRepository repository,
                                 KafkaTemplate<String, String> kafkaTemplate,
                                 Clock clock,
+                                MeterRegistry meterRegistry,
                                 @Value("${finflow.outbox.batch-size:50}") int batchSize,
-                                @Value("${finflow.outbox.send-timeout-ms:5000}") long sendTimeoutMs) {
+                                @Value("${finflow.outbox.send-timeout-ms:5000}") long sendTimeoutMs,
+                                @Value("${finflow.outbox.max-publish-attempts:100}") int maxPublishAttempts) {
         this.repository = repository;
         this.kafkaTemplate = kafkaTemplate;
         this.clock = clock;
         this.batchSize = batchSize;
         this.sendTimeoutMs = sendTimeoutMs;
+        this.maxPublishAttempts = Math.max(1, maxPublishAttempts);
+        this.failedRows = Counter.builder("finflow.outbox.failed")
+                .description("Outbox rows that exhausted their publish attempts and became terminal")
+                .register(meterRegistry);
     }
 
     @Transactional
@@ -61,15 +76,26 @@ public class OutboxBatchPublisher {
                 row.markPublished(Instant.now(clock));
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
-                row.markFailed("publish interrupted");
+                recordFailure(row, "publish interrupted", interrupted);
                 return;
             } catch (Exception failure) {
-                row.markFailed(failure.getMessage());
-                log.warn("Outbox event {} ({}) stays PENDING after a failed publish: {}",
-                        row.getId(), row.getEventType(), failure.toString());
+                recordFailure(row, failure.getMessage(), failure);
                 // Kafka is most likely down; stop this batch instead of hammering every remaining row.
                 return;
             }
+        }
+    }
+
+    private void recordFailure(OutboxEventEntity row, String reason, Exception failure) {
+        if (row.markFailed(reason, maxPublishAttempts)) {
+            failedRows.increment();
+            log.error("Outbox event {} ({}, aggregate {}) exhausted {} publish attempts and is now FAILED: {}",
+                    row.getId(), row.getEventType(), row.getAggregateId(), maxPublishAttempts,
+                    failure.toString());
+        } else {
+            log.warn("Outbox event {} ({}) stays PENDING after attempt {}/{}: {}",
+                    row.getId(), row.getEventType(), row.getAttempts(), maxPublishAttempts,
+                    failure.toString());
         }
     }
 

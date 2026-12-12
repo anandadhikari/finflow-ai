@@ -10,8 +10,8 @@ import com.finflow.payment.event.ProcessedEventRepository;
 import org.springframework.stereotype.Component;
 
 /**
- * Reacts to {@code transaction-events}: a created transaction becomes a payment, everything else on the
- * topic (status changes the Transaction Service emits for its own consumers) is acknowledged and ignored.
+ * Reacts to {@code transaction-events}: a created transaction becomes a payment, a refund request compensates an
+ * already settled payment, and everything else on the topic is acknowledged and ignored.
  */
 @Component
 public class PaymentOrchestrator {
@@ -19,24 +19,30 @@ public class PaymentOrchestrator {
     private final ProcessedEventRepository processedEvents;
     private final PaymentStateWriter stateWriter;
     private final PaymentProcessor processor;
+    private final PaymentRefundService refundService;
 
     public PaymentOrchestrator(ProcessedEventRepository processedEvents,
                                PaymentStateWriter stateWriter,
-                               PaymentProcessor processor) {
+                               PaymentProcessor processor,
+                               PaymentRefundService refundService) {
         this.processedEvents = processedEvents;
         this.stateWriter = stateWriter;
         this.processor = processor;
+        this.refundService = refundService;
     }
 
     public void handleTransactionEvent(DomainEvent event) {
-        if (!EventTypes.TRANSACTION_CREATED.equals(event.eventType())) {
-            stateWriter.markProcessed(event);
-            return;
-        }
         if (processedEvents.existsById(event.eventId())) {
             return;
         }
+        switch (event.eventType()) {
+            case EventTypes.TRANSACTION_CREATED -> handleCreated(event);
+            case EventTypes.REFUND_REQUESTED -> refundService.refund(event);
+            default -> stateWriter.markProcessed(event);
+        }
+    }
 
+    private void handleCreated(DomainEvent event) {
         TransactionCreatedPayload payload =
                 DomainEventMapper.readPayload(event.payload(), TransactionCreatedPayload.class);
         PaymentIntent intent = new PaymentIntent(

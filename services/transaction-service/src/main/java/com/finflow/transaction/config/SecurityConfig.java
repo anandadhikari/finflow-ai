@@ -3,6 +3,7 @@ package com.finflow.transaction.config;
 import com.finflow.security.FinflowSecurityConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.web.SecurityFilterChain;
@@ -24,6 +25,8 @@ public class SecurityConfig {
                         "/v3/api-docs/**",
                         "/swagger-ui/**",
                         "/swagger-ui.html").permitAll()
+                // Operational endpoints (DLT replay) are administrator-only.
+                .requestMatchers(HttpMethod.POST, "/api/v1/admin/**").hasRole("ADMIN")
                 .requestMatchers("/api/v1/**").hasAnyRole("OPERATOR", "ADMIN", "SERVICE")
                 .anyRequest().denyAll());
 

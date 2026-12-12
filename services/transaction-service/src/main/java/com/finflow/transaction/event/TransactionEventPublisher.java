@@ -2,6 +2,7 @@ package com.finflow.transaction.event;
 
 import com.finflow.common.events.EventTypes;
 import com.finflow.common.events.KafkaTopics;
+import com.finflow.common.events.RefundRequestedPayload;
 import com.finflow.common.events.TraceContext;
 import com.finflow.common.events.TransactionCreatedPayload;
 import com.finflow.common.events.TransactionStatusChangedPayload;
@@ -58,6 +59,27 @@ public class TransactionEventPublisher {
                                 transaction.getId(),
                                 transaction.getTransactionRef(),
                                 TransactionStatus.CANCELLED.name())),
+                trace,
+                occurredAt);
+    }
+
+    /**
+     * Asks the Payment Service to compensate a charge that settled after the transaction was cancelled.
+     * The transaction stays {@code CANCELLED}; the refund is recorded on its own event.
+     */
+    public void refundRequested(TransactionEntity transaction, Instant occurredAt, TraceContext trace) {
+        outboxWriter.append(
+                new OutboxMessage(
+                        KafkaTopics.TRANSACTION_EVENTS,
+                        transaction.getId().toString(),
+                        transaction.getId(),
+                        EventTypes.REFUND_REQUESTED,
+                        new RefundRequestedPayload(
+                                transaction.getId(),
+                                transaction.getTransactionRef(),
+                                transaction.getAmount(),
+                                transaction.getCurrency(),
+                                "Refund requested for a cancelled transaction")),
                 trace,
                 occurredAt);
     }

@@ -26,7 +26,9 @@ public class PaymentMapper {
                 entity.getFailureReason(),
                 entity.getAttemptNumber(),
                 entity.getCreatedAt(),
-                entity.getUpdatedAt());
+                entity.getUpdatedAt(),
+                entity.getRefundedAt(),
+                entity.getRefundReference());
     }
 
     public PaymentAttemptResponse toAttemptResponse(PaymentAttemptEntity entity) {

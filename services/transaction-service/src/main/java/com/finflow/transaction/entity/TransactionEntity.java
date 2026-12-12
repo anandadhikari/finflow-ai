@@ -57,6 +57,10 @@ public class TransactionEntity {
     @Column(name = "version", nullable = false)
     private long version;
 
+    /** Set when the payment of a cancelled transaction was compensated; null until then. */
+    @Column(name = "refunded_at")
+    private Instant refundedAt;
+
     /** Required by JPA. */
     protected TransactionEntity() {
     }
@@ -82,16 +86,46 @@ public class TransactionEntity {
     }
 
     /**
-     * Cancels a transaction that has not been picked up by the payment workflow yet.
+     * Cancels a transaction before its payment settles. A transaction already {@code PROCESSING} is also
+     * cancellable: its payment may still settle, and the saga compensates that with a refund then.
      *
-     * @throws InvalidTransactionStateException if the transaction is no longer {@code CREATED}
+     * @throws InvalidTransactionStateException if the transaction is terminal or already settled
      */
     public void cancel(Instant now) {
-        if (status != TransactionStatus.CREATED) {
+        if (status != TransactionStatus.CREATED && status != TransactionStatus.PROCESSING) {
             throw new InvalidTransactionStateException(id, status, TransactionStatus.CANCELLED);
         }
         this.status = TransactionStatus.CANCELLED;
         this.updatedAt = Objects.requireNonNull(now, "now");
+    }
+
+    /**
+     * Cancels a settled transaction as a user-initiated refund. The status becomes {@code CANCELLED} and the
+     * compensation is requested separately; {@link #markRefunded(Instant)} records the gateway's confirmation.
+     *
+     * @throws InvalidTransactionStateException if the transaction is not {@code SUCCESS}
+     */
+    public void refund(Instant now) {
+        if (status != TransactionStatus.SUCCESS) {
+            throw new InvalidTransactionStateException(id, status, TransactionStatus.CANCELLED);
+        }
+        this.status = TransactionStatus.CANCELLED;
+        this.updatedAt = Objects.requireNonNull(now, "now");
+    }
+
+    /**
+     * Records that a payment which settled after cancellation has been refunded. Cancellation is terminal, so
+     * the status does not change; the timestamp makes the compensation observable and the write idempotent.
+     *
+     * @return true when the refund timestamp was newly recorded
+     */
+    public boolean markRefunded(Instant now) {
+        if (status != TransactionStatus.CANCELLED || refundedAt != null) {
+            return false;
+        }
+        this.refundedAt = Objects.requireNonNull(now, "now");
+        this.updatedAt = now;
+        return true;
     }
 
     /**
@@ -156,5 +190,9 @@ public class TransactionEntity {
 
     public long getVersion() {
         return version;
+    }
+
+    public Instant getRefundedAt() {
+        return refundedAt;
     }
 }

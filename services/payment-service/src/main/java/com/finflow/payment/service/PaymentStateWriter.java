@@ -124,6 +124,25 @@ public class PaymentStateWriter {
     }
 
     /**
+     * Persists a refund confirmed by the adapter, its {@code PaymentRefunded} outbox event and the dedupe marker
+     * in one local transaction. A redelivery that reaches an already refunded payment writes nothing new.
+     */
+    @Transactional
+    public PaymentEntity settleRefund(DomainEvent event, PaymentEntity payment, String refundReference) {
+        Instant now = Instant.now(clock);
+        PaymentEntity managed = repository.findById(payment.getId())
+                .orElseThrow(() -> new PaymentNotFoundException(payment.getId()));
+        processedEvents.insertIfAbsent(event.eventId(), consumerGroup, event.eventType(), now);
+        if (managed.getStatus() == PaymentStatus.REFUNDED) {
+            return managed;
+        }
+        managed.refund(refundReference, now);
+        PaymentEntity stored = repository.saveAndFlush(managed);
+        eventPublisher.paymentRefunded(stored, event.trace(), now);
+        return stored;
+    }
+
+    /**
      * Records a transient gateway failure without settling the payment.
      *
      * <p>The attempt row documents what happened, the payment stays {@code PENDING}, and the attempt number

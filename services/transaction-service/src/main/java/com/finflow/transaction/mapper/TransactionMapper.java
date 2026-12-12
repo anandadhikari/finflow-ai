@@ -19,7 +19,8 @@ public class TransactionMapper {
                 entity.getStatus(),
                 entity.getPaymentMethod(),
                 entity.getCreatedAt(),
-                entity.getUpdatedAt());
+                entity.getUpdatedAt(),
+                entity.getRefundedAt());
     }
 
     public TransactionEventResponse toEventResponse(OutboxEventEntity event) {

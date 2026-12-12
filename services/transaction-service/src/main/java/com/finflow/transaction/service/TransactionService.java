@@ -6,11 +6,13 @@ import com.finflow.transaction.dto.CreateTransactionRequest;
 import com.finflow.transaction.dto.PageResponse;
 import com.finflow.transaction.dto.TransactionEventResponse;
 import com.finflow.transaction.dto.TransactionResponse;
+import com.finflow.transaction.entity.IdempotencyKeyEntity;
 import com.finflow.transaction.entity.TransactionEntity;
 import com.finflow.transaction.event.TransactionEventPublisher;
 import com.finflow.transaction.exception.TransactionNotFoundException;
 import com.finflow.transaction.mapper.TransactionMapper;
 import com.finflow.transaction.outbox.OutboxEventRepository;
+import com.finflow.transaction.repository.IdempotencyKeyRepository;
 import com.finflow.transaction.repository.TransactionRepository;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
@@ -34,6 +36,7 @@ import java.util.UUID;
 public class TransactionService {
 
     private final TransactionRepository repository;
+    private final IdempotencyKeyRepository idempotencyKeys;
     private final TransactionWriter writer;
     private final TransactionMapper mapper;
     private final TransactionEventPublisher eventPublisher;
@@ -41,12 +44,14 @@ public class TransactionService {
     private final Clock clock;
 
     public TransactionService(TransactionRepository repository,
+                              IdempotencyKeyRepository idempotencyKeys,
                               TransactionWriter writer,
                               TransactionMapper mapper,
                               TransactionEventPublisher eventPublisher,
                               OutboxEventRepository outboxRepository,
                               Clock clock) {
         this.repository = repository;
+        this.idempotencyKeys = idempotencyKeys;
         this.writer = writer;
         this.mapper = mapper;
         this.eventPublisher = eventPublisher;
@@ -63,16 +68,22 @@ public class TransactionService {
         String key = Objects.requireNonNull(idempotencyKey, "idempotencyKey").trim();
         Objects.requireNonNull(request, "request");
 
-        Optional<TransactionEntity> existing = repository.findByIdempotencyKeyAndCustomerId(key, request.customerId());
-        if (existing.isPresent()) {
-            return new CreationResult(mapper.toResponse(existing.get()), false);
+        Instant now = Instant.now(clock);
+        Optional<IdempotencyKeyEntity> existingKey = idempotencyKeys.findByCustomerIdAndIdempotencyKey(request.customerId(), key);
+        if (existingKey.isPresent() && existingKey.get().getExpiresAt().isAfter(now)) {
+            TransactionEntity stored = repository.findById(existingKey.get().getTransactionId()).orElse(null);
+            if (stored != null) {
+                return new CreationResult(mapper.toResponse(stored), false);
+            }
         }
 
         try {
-            TransactionEntity created = writer.create(request, key, Instant.now(clock));
+            TransactionEntity created = writer.create(request, key, now);
             return new CreationResult(mapper.toResponse(created), true);
         } catch (DataIntegrityViolationException conflict) {
-            return repository.findByIdempotencyKeyAndCustomerId(key, request.customerId())
+            // A concurrent request won the lock; resolve to its transaction.
+            return idempotencyKeys.findByCustomerIdAndIdempotencyKey(request.customerId(), key)
+                    .flatMap(k -> repository.findById(k.getTransactionId()))
                     .map(stored -> new CreationResult(mapper.toResponse(stored), false))
                     .orElseThrow(() -> conflict);
         }
@@ -92,8 +103,9 @@ public class TransactionService {
     }
 
     /**
-     * Cancels a transaction that is still {@code CREATED}. Optimistic locking on {@code version}
-     * rejects a concurrent status change.
+     * Cancels a transaction that has not settled. A {@code PROCESSING} transaction is cancelled now; if its
+     * payment settles afterwards, the saga requests the refund. Optimistic locking on {@code version} rejects a
+     * concurrent status change.
      */
     @Transactional
     public TransactionResponse cancel(UUID id) {
@@ -102,6 +114,22 @@ public class TransactionService {
         entity.cancel(now);
         TransactionEntity stored = repository.saveAndFlush(entity);
         eventPublisher.transactionCancelled(stored, now, TraceContext.random());
+        return mapper.toResponse(stored);
+    }
+
+    /**
+     * Refunds a settled transaction: it becomes terminal {@code CANCELLED} and the Payment Service is asked to
+     * compensate the charge. The response exposes {@code refundedAt} once the gateway confirms.
+     */
+    @Transactional
+    public TransactionResponse refund(UUID id) {
+        TransactionEntity entity = require(id);
+        Instant now = Instant.now(clock);
+        entity.refund(now);
+        TransactionEntity stored = repository.saveAndFlush(entity);
+        TraceContext trace = TraceContext.random();
+        eventPublisher.transactionCancelled(stored, now, trace);
+        eventPublisher.refundRequested(stored, now, trace);
         return mapper.toResponse(stored);
     }
 

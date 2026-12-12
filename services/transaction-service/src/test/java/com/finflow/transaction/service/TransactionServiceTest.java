@@ -11,6 +11,7 @@ import com.finflow.transaction.exception.InvalidTransactionStateException;
 import com.finflow.transaction.exception.TransactionNotFoundException;
 import com.finflow.transaction.mapper.TransactionMapper;
 import com.finflow.transaction.outbox.OutboxEventRepository;
+import com.finflow.transaction.repository.IdempotencyKeyRepository;
 import com.finflow.transaction.repository.TransactionRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -62,11 +63,14 @@ class TransactionServiceTest {
     @Mock
     private OutboxEventRepository outboxRepository;
 
+    @Mock
+    private IdempotencyKeyRepository idempotencyKeyRepository;
+
     private TransactionService service;
 
     @BeforeEach
     void setUp() {
-        service = new TransactionService(repository, writer, new TransactionMapper(), eventPublisher,
+        service = new TransactionService(repository, idempotencyKeyRepository, writer, new TransactionMapper(), eventPublisher,
                 outboxRepository, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
@@ -74,7 +78,7 @@ class TransactionServiceTest {
     void createsNewTransactionWhenTheKeyIsUnused() {
         CreateTransactionRequest request = sampleRequest();
         TransactionEntity entity = sampleEntity();
-        when(repository.findByIdempotencyKeyAndCustomerId(IDEMPOTENCY_KEY, CUSTOMER_ID))
+        when(idempotencyKeyRepository.findByCustomerIdAndIdempotencyKey(CUSTOMER_ID, IDEMPOTENCY_KEY))
                 .thenReturn(Optional.empty());
         when(writer.create(request, IDEMPOTENCY_KEY, NOW)).thenReturn(entity);
 
@@ -89,8 +93,10 @@ class TransactionServiceTest {
     @Test
     void returnsTheStoredTransactionForAReplayedKeyWithoutWriting() {
         CreateTransactionRequest request = sampleRequest();
-        when(repository.findByIdempotencyKeyAndCustomerId(IDEMPOTENCY_KEY, CUSTOMER_ID))
-                .thenReturn(Optional.of(sampleEntity()));
+        when(idempotencyKeyRepository.findByCustomerIdAndIdempotencyKey(CUSTOMER_ID, IDEMPOTENCY_KEY))
+                .thenReturn(Optional.of(new com.finflow.transaction.entity.IdempotencyKeyEntity(
+                        java.util.UUID.randomUUID(), CUSTOMER_ID, IDEMPOTENCY_KEY, TRANSACTION_ID, NOW, NOW.plusSeconds(3600))));
+        when(repository.findById(TRANSACTION_ID)).thenReturn(Optional.of(sampleEntity()));
 
         CreationResult result = service.create(request, IDEMPOTENCY_KEY);
 
@@ -102,10 +108,13 @@ class TransactionServiceTest {
     @Test
     void returnsTheWinnerWhenAConcurrentInsertLosesTheUniqueConstraint() {
         CreateTransactionRequest request = sampleRequest();
-        when(repository.findByIdempotencyKeyAndCustomerId(IDEMPOTENCY_KEY, CUSTOMER_ID))
-                .thenReturn(Optional.empty(), Optional.of(sampleEntity()));
+        when(idempotencyKeyRepository.findByCustomerIdAndIdempotencyKey(CUSTOMER_ID, IDEMPOTENCY_KEY))
+                .thenReturn(Optional.empty(),
+                        Optional.of(new com.finflow.transaction.entity.IdempotencyKeyEntity(
+                                java.util.UUID.randomUUID(), CUSTOMER_ID, IDEMPOTENCY_KEY, TRANSACTION_ID, NOW, NOW.plusSeconds(3600))));
         when(writer.create(request, IDEMPOTENCY_KEY, NOW))
                 .thenThrow(new DataIntegrityViolationException("duplicate idempotency key"));
+        when(repository.findById(TRANSACTION_ID)).thenReturn(Optional.of(sampleEntity()));
 
         CreationResult result = service.create(request, IDEMPOTENCY_KEY);
 
@@ -116,10 +125,12 @@ class TransactionServiceTest {
     @Test
     void surfacesTheConflictWhenNoRowMatchesTheKey() {
         CreateTransactionRequest request = sampleRequest();
-        when(repository.findByIdempotencyKeyAndCustomerId(IDEMPOTENCY_KEY, CUSTOMER_ID))
+        when(idempotencyKeyRepository.findByCustomerIdAndIdempotencyKey(CUSTOMER_ID, IDEMPOTENCY_KEY))
                 .thenReturn(Optional.empty());
         when(writer.create(request, IDEMPOTENCY_KEY, NOW))
                 .thenThrow(new DataIntegrityViolationException("duplicate transaction reference"));
+        when(idempotencyKeyRepository.findByCustomerIdAndIdempotencyKey(CUSTOMER_ID, IDEMPOTENCY_KEY))
+                .thenReturn(Optional.empty());
 
         assertThrows(DataIntegrityViolationException.class, () -> service.create(request, IDEMPOTENCY_KEY));
     }
@@ -135,6 +146,44 @@ class TransactionServiceTest {
         assertEquals(TransactionStatus.CANCELLED, response.status());
         assertEquals(NOW, response.updatedAt());
         verify(eventPublisher).transactionCancelled(eq(entity), eq(NOW), any());
+    }
+
+    @Test
+    void cancelMovesAProcessingTransactionToCancelledWithoutRequestingAnEarlyRefund() {
+        TransactionEntity entity = sampleEntity();
+        entity.transitionTo(TransactionStatus.PROCESSING, NOW);
+        when(repository.findById(TRANSACTION_ID)).thenReturn(Optional.of(entity));
+        when(repository.saveAndFlush(entity)).thenReturn(entity);
+
+        TransactionResponse response = service.cancel(TRANSACTION_ID);
+
+        assertEquals(TransactionStatus.CANCELLED, response.status());
+        verify(eventPublisher).transactionCancelled(eq(entity), eq(NOW), any());
+        verify(eventPublisher, never()).refundRequested(any(), any(), any());
+    }
+
+    @Test
+    void refundMovesASettledTransactionToCancelledAndRequestsCompensation() {
+        TransactionEntity entity = sampleEntity();
+        entity.transitionTo(TransactionStatus.SUCCESS, NOW);
+        when(repository.findById(TRANSACTION_ID)).thenReturn(Optional.of(entity));
+        when(repository.saveAndFlush(entity)).thenReturn(entity);
+
+        TransactionResponse response = service.refund(TRANSACTION_ID);
+
+        assertEquals(TransactionStatus.CANCELLED, response.status());
+        verify(eventPublisher).transactionCancelled(eq(entity), eq(NOW), any());
+        verify(eventPublisher).refundRequested(eq(entity), eq(NOW), any());
+    }
+
+    @Test
+    void refundRejectsATransactionThatDidNotSettle() {
+        TransactionEntity entity = sampleEntity();
+        when(repository.findById(TRANSACTION_ID)).thenReturn(Optional.of(entity));
+
+        assertThrows(InvalidTransactionStateException.class, () -> service.refund(TRANSACTION_ID));
+        verify(repository, never()).saveAndFlush(any());
+        verifyNoInteractions(eventPublisher);
     }
 
     @Test

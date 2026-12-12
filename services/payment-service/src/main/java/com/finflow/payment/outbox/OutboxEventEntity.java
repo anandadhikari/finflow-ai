@@ -97,11 +97,32 @@ public class OutboxEventEntity {
         this.lastError = null;
     }
 
-    public void markFailed(String reason) {
+    /**
+     * Records a failed publish. Until the attempt budget is spent the row stays {@code PENDING} and is retried;
+     * the attempt that reaches the budget makes the row terminal {@code FAILED}.
+     *
+     * @return true when this attempt made the row terminal
+     */
+    public boolean markFailed(String reason, int maxAttempts) {
         this.attempts++;
         this.lastError = reason == null
                 ? null
                 : reason.substring(0, Math.min(reason.length(), MAX_ERROR_LENGTH));
+        if (attempts >= Math.max(1, maxAttempts)) {
+            this.status = OutboxStatus.FAILED;
+            return true;
+        }
+        return false;
+    }
+
+    /** Makes a terminal {@code FAILED} row publishable again, restarting its attempt budget. */
+    public void requeue() {
+        if (status != OutboxStatus.FAILED) {
+            throw new IllegalStateException("Only a FAILED outbox event can be requeued");
+        }
+        this.status = OutboxStatus.PENDING;
+        this.attempts = 0;
+        this.lastError = null;
     }
 
     /** Rebuilds the envelope that was committed with the payment change. */

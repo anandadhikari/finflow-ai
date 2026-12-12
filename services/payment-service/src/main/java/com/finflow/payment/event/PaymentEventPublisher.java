@@ -39,6 +39,10 @@ public class PaymentEventPublisher {
         append(EventTypes.PAYMENT_FAILED, payment, trace, occurredAt);
     }
 
+    public void paymentRefunded(PaymentEntity payment, TraceContext trace, Instant occurredAt) {
+        append(EventTypes.PAYMENT_REFUNDED, payment, trace, occurredAt);
+    }
+
     private void append(String eventType, PaymentEntity payment, TraceContext trace, Instant occurredAt) {
         outboxWriter.append(
                 new OutboxMessage(

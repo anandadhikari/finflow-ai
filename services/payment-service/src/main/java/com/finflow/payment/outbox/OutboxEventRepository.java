@@ -21,4 +21,7 @@ public interface OutboxEventRepository extends JpaRepository<OutboxEventEntity, 
             FOR UPDATE SKIP LOCKED
             """, nativeQuery = true)
     List<OutboxEventEntity> lockPending(@Param("limit") int limit);
+
+    /** Event history of one aggregate, oldest first. */
+    List<OutboxEventEntity> findByAggregateIdOrderByCreatedAtAsc(UUID aggregateId);
 }

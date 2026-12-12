@@ -1,10 +1,16 @@
 spring:
   application:
     name: transaction-service
+  lifecycle:
+    # Give in-flight requests and Kafka listener shutdown time when Kubernetes sends SIGTERM.
+    timeout-per-shutdown-phase: ${SHUTDOWN_TIMEOUT:20s}
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/finflow_transaction}
     username: ${DB_USERNAME:finflow}
     password: ${DB_PASSWORD:finflow}
+    hikari:
+      maximum-pool-size: ${DB_POOL_MAX:5}
+      minimum-idle: ${DB_POOL_MIN:2}
   jpa:
     hibernate:
       ddl-auto: validate
@@ -21,6 +27,7 @@ spring:
 
 server:
   port: ${SERVER_PORT:8081}
+  shutdown: graceful
 
 finflow:
   security:
@@ -31,10 +38,16 @@ finflow:
   kafka:
     consumer-group: transaction-service
     producer-max-block-ms: ${KAFKA_PRODUCER_MAX_BLOCK_MS:5000}
+  idempotency:
+    # How long a key may be replayed. The transaction keeps the original response after the key expires.
+    ttl: ${IDEMPOTENCY_TTL:PT24H}
+    cleanup-interval-ms: ${IDEMPOTENCY_CLEANUP_INTERVAL_MS:3600000}
   outbox:
     poll-interval-ms: ${OUTBOX_POLL_INTERVAL_MS:1000}
     batch-size: ${OUTBOX_BATCH_SIZE:50}
     send-timeout-ms: ${OUTBOX_SEND_TIMEOUT_MS:5000}
+    # Bounded retries: the attempt that reaches this budget marks the row terminal FAILED.
+    max-publish-attempts: ${OUTBOX_MAX_PUBLISH_ATTEMPTS:100}
 
 management:
   endpoints:

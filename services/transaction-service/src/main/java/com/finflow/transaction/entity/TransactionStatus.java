@@ -5,7 +5,8 @@ package com.finflow.transaction.entity;
  *
  * <pre>CREATED → PROCESSING → SUCCESS | FAILED</pre>
  *
- * {@link #CANCELLED} is reached only from {@code CREATED}. The payment saga drives the later states.
+ * {@link #CANCELLED} is reached from {@code CREATED} or {@code PROCESSING}; a settled transaction is
+ * cancelled through the explicit refund endpoint. The payment saga drives the later states.
  */
 public enum TransactionStatus {
     CREATED,
@@ -28,7 +29,7 @@ public enum TransactionStatus {
         return switch (this) {
             case CREATED -> target == PROCESSING || target == SUCCESS || target == FAILED
                     || target == CANCELLED;
-            case PROCESSING -> target == SUCCESS || target == FAILED;
+            case PROCESSING -> target == SUCCESS || target == FAILED || target == CANCELLED;
             case SUCCESS, FAILED, CANCELLED -> false;
         };
     }

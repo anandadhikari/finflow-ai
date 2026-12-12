@@ -93,9 +93,17 @@ public class TransactionController {
 
     @PostMapping("/{id}/cancel")
     @Operation(summary = "Cancel a transaction",
-            description = "Only a transaction that is still CREATED can be cancelled. "
-                    + "Other states return 409.")
+            description = "Cancels a CREATED or PROCESSING transaction. A PROCESSING payment that settles "
+                    + "afterwards is refunded by the saga. A SUCCESS transaction returns 409; use /refund.")
     public TransactionResponse cancel(@PathVariable UUID id) {
         return service.cancel(id);
+    }
+
+    @PostMapping("/{id}/refund")
+    @Operation(summary = "Refund a settled transaction",
+            description = "Cancels a SUCCESS transaction and asks the Payment Service to compensate the charge. "
+                    + "refundedAt is set when the gateway confirms the refund. Other states return 409.")
+    public TransactionResponse refund(@PathVariable UUID id) {
+        return service.refund(id);
     }
 }

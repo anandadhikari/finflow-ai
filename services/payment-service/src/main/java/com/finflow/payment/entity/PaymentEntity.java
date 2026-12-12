@@ -69,6 +69,14 @@ public class PaymentEntity {
     @Column(name = "version", nullable = false)
     private long version;
 
+    /** Set when a successful charge was compensated; null until then. */
+    @Column(name = "refunded_at")
+    private Instant refundedAt;
+
+    /** Gateway reference of the credit, used as its idempotency key. */
+    @Column(name = "refund_reference", length = 64)
+    private String refundReference;
+
     /** Required by JPA. */
     protected PaymentEntity() {
     }
@@ -157,6 +165,22 @@ public class PaymentEntity {
         this.updatedAt = Objects.requireNonNull(now, "now");
     }
 
+    /**
+     * Marks a successful charge as refunded. Only {@code SUCCEEDED} can be compensated, and the caller has
+     * already received the adapter's reference, so a failure here rolls the whole refund back.
+     *
+     * @throws InvalidPaymentStateException if the payment is not {@code SUCCEEDED}
+     */
+    public void refund(String refundReference, Instant now) {
+        if (status != PaymentStatus.SUCCEEDED) {
+            throw new InvalidPaymentStateException(id, status, "refund");
+        }
+        this.status = PaymentStatus.REFUNDED;
+        this.refundReference = Objects.requireNonNull(refundReference, "refundReference");
+        this.refundedAt = Objects.requireNonNull(now, "now");
+        this.updatedAt = now;
+    }
+
     public UUID getId() {
         return id;
     }
@@ -211,5 +235,13 @@ public class PaymentEntity {
 
     public long getVersion() {
         return version;
+    }
+
+    public Instant getRefundedAt() {
+        return refundedAt;
+    }
+
+    public String getRefundReference() {
+        return refundReference;
     }
 }

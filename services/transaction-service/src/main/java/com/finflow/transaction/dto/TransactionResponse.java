@@ -18,6 +18,7 @@ public record TransactionResponse(
         TransactionStatus status,
         String paymentMethod,
         Instant createdAt,
-        Instant updatedAt
+        Instant updatedAt,
+        Instant refundedAt
 ) {
 }

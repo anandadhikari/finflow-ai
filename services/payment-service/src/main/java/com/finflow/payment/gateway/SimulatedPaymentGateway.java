@@ -37,4 +37,12 @@ public class SimulatedPaymentGateway {
         }
         return GatewayResult.approved(request.gatewayReference() + "-A" + request.attemptNumber());
     }
+
+    /**
+     * Compensates an approved charge. The reference is derived from the payment's gateway reference, so a
+     * redelivered refund returns the same credit instead of creating a second one.
+     */
+    public String refund(GatewayRequest request) {
+        return request.gatewayReference() + "-R";
+    }
 }

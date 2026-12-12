@@ -20,6 +20,8 @@ public record PaymentResponse(
         String failureReason,
         int attemptNumber,
         Instant createdAt,
-        Instant updatedAt
+        Instant updatedAt,
+        Instant refundedAt,
+        String refundReference
 ) {
 }

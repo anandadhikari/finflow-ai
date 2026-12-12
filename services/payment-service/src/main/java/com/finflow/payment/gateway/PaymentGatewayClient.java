@@ -45,6 +45,19 @@ public class PaymentGatewayClient {
         }
     }
 
+    /**
+     * Compensates a successful charge. Guarded by the same breaker as a charge: an open circuit means the
+     * refund was not attempted, so the caller must retry the record rather than treat it as refunded.
+     */
+    public String refund(GatewayRequest request) {
+        try {
+            return circuitBreaker.executeSupplier(() -> gateway.refund(request));
+        } catch (CallNotPermittedException open) {
+            log.warn("Payment gateway circuit is open; refund {} was not attempted", request.gatewayReference());
+            throw new GatewayUnavailableException(request.gatewayReference() + ":refund");
+        }
+    }
+
     /** Exposed for health checks and tests; the circuit's own metrics arrive with observability. */
     public CircuitBreaker.State state() {
         return circuitBreaker.getState();
