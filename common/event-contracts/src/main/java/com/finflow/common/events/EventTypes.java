@@ -17,6 +17,22 @@ public final class EventTypes {
     public static final String PAYMENT_SUCCEEDED = "PaymentSucceeded";
     public static final String PAYMENT_FAILED = "PaymentFailed";
 
+    /** Transaction Service asks the Payment Service to compensate a charge that settled after cancellation. */
+    public static final String REFUND_REQUESTED = "RefundRequested";
+    /** Payment Service confirms the compensating refund; the transaction records it and stays cancelled. */
+    public static final String PAYMENT_REFUNDED = "PaymentRefunded";
+
+    /** Reconciliation Service opened an exception for a settlement record that did not match. */
+    public static final String RECONCILIATION_EXCEPTION_OPENED = "ReconciliationExceptionOpened";
+
+    /** Reconciliation Service completed a batch; carries the match counts for consumers that need only totals. */
+    public static final String SETTLEMENT_BATCH_COMPLETED = "SettlementBatchCompleted";
+
+    /** Notification Service delivered an alert. */
+    public static final String NOTIFICATION_SENT = "NotificationSent";
+    /** Notification Service exhausted its delivery attempts; the notification is terminal FAILED. */
+    public static final String NOTIFICATION_DELIVERY_FAILED = "NotificationDeliveryFailed";
+
     private EventTypes() {
     }
 }

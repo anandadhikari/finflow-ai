@@ -1,0 +1,17 @@
+{
+  "eventId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+  "eventType": "RefundRequested",
+  "aggregateId": "22222222-2222-4222-8222-222222222222",
+  "occurredAt": "2026-12-09T10:18:00Z",
+  "trace": {
+    "traceId": "0123456789abcdef0123456789abcdef",
+    "spanId": "0123456789abcdef"
+  },
+  "payload": {
+    "transactionId": "22222222-2222-4222-8222-222222222222",
+    "transactionRef": "TXN-1001",
+    "amount": "2500.00",
+    "currency": "INR",
+    "reason": "Payment settled after the transaction was cancelled"
+  }
+}

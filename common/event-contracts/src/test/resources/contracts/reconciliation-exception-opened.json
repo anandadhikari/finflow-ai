@@ -1,0 +1,21 @@
+{
+  "eventId": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+  "eventType": "ReconciliationExceptionOpened",
+  "aggregateId": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+  "occurredAt": "2026-12-09T10:19:00Z",
+  "trace": {
+    "traceId": "0123456789abcdef0123456789abcdef",
+    "spanId": "0123456789abcdef"
+  },
+  "payload": {
+    "exceptionId": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+    "batchId": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+    "batchReference": "BATCH-2026-12-09-001",
+    "reconciliationResultId": "ffffffff-ffff-4fff-8fff-ffffffffffff",
+    "transactionReference": "TXN-1001",
+    "category": "AMOUNT_MISMATCH",
+    "severity": "HIGH",
+    "expectedAmount": "2500.00",
+    "actualAmount": "2499.00"
+  }
+}

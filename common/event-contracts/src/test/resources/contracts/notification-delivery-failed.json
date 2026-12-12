@@ -1,0 +1,20 @@
+{
+  "eventId": "adadadad-adad-4dad-8dad-adadadadadad",
+  "eventType": "NotificationDeliveryFailed",
+  "aggregateId": "13131313-1313-4313-8313-131313131313",
+  "occurredAt": "2026-12-09T10:22:00Z",
+  "trace": {
+    "traceId": "0123456789abcdef0123456789abcdef",
+    "spanId": "0123456789abcdef"
+  },
+  "payload": {
+    "notificationId": "13131313-1313-4313-8313-131313131313",
+    "sourceEventId": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+    "channel": "EMAIL",
+    "recipient": "ops@finflow.local",
+    "status": "FAILED",
+    "attempts": 3,
+    "deliveredAt": null,
+    "failureReason": "mail host unavailable"
+  }
+}

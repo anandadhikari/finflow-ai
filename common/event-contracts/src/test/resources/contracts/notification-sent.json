@@ -1,0 +1,20 @@
+{
+  "eventId": "acacacac-acac-4cac-8cac-acacacacacac",
+  "eventType": "NotificationSent",
+  "aggregateId": "12121212-1212-4212-8212-121212121212",
+  "occurredAt": "2026-12-09T10:21:00Z",
+  "trace": {
+    "traceId": "0123456789abcdef0123456789abcdef",
+    "spanId": "0123456789abcdef"
+  },
+  "payload": {
+    "notificationId": "12121212-1212-4212-8212-121212121212",
+    "sourceEventId": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+    "channel": "WEBHOOK",
+    "recipient": "ops@finflow.local",
+    "status": "SENT",
+    "attempts": 0,
+    "deliveredAt": "2026-12-09T10:21:00Z",
+    "failureReason": null
+  }
+}
