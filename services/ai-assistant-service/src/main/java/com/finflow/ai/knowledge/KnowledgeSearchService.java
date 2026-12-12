@@ -22,18 +22,22 @@ public class KnowledgeSearchService {
         this.properties = properties;
     }
 
-    public KnowledgeSearchResponse search(KnowledgeSearchRequest request) {
+    public KnowledgeSearchResponse search(KnowledgeSearchRequest request, String role) {
         int topK = request.topK() == null ? properties.defaultTopK() : request.topK();
-        List<SearchHit> hits = searchContext(request.query(), topK, request.documentType());
+        List<SearchHit> hits = searchContext(request.query(), topK, request.documentType(), role);
         return new KnowledgeSearchResponse(request.query(), hits);
     }
 
-    public List<SearchHit> searchContext(String query, int topK) {
-        return searchContext(query, topK, null);
+    public List<SearchHit> searchContext(String query, int topK, String role) {
+        return searchContext(query, topK, null, role);
     }
 
-    public List<SearchHit> searchContext(String query, int topK, String documentType) {
+    /**
+     * Retrieval is always scoped to one role; there is no unrestricted overload, so a new caller cannot
+     * accidentally bypass the document-level restriction.
+     */
+    public List<SearchHit> searchContext(String query, int topK, String documentType, String role) {
         String documentTypeFilter = documentType == null || documentType.isBlank() ? null : documentType;
-        return repository.search(vectors.literal(query), documentTypeFilter, topK);
+        return repository.search(vectors.literal(query), documentTypeFilter, role, topK);
     }
 }

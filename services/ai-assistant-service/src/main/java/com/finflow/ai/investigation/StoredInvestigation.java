@@ -9,6 +9,7 @@ public record StoredInvestigation(
         UUID id,
         UUID exceptionId,
         String question,
+        String questionHash,
         String category,
         String summary,
         List<String> possibleCauses,
@@ -18,6 +19,7 @@ public record StoredInvestigation(
         String factsJson,
         String modelName,
         boolean degraded,
+        boolean cached,
         Instant createdAt
 ) {
 }

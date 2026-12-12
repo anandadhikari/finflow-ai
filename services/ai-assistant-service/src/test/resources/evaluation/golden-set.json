@@ -1,0 +1,248 @@
+{
+  "version": "2026-12-12",
+  "model": "llama3.2",
+  "promptTemplate": "prompts/investigation-v1.st",
+  "notes": "Versioned evaluation corpus. The answers are constructed fixtures that cover the answer shapes and failure modes the pipeline must handle: a well-formed answer, a fenced answer, prose, missing fields, a blank summary, an invented reference, an arithmetic slip and an invented status. They are not a recording of model output, so this corpus supports contract and grounding checks only; it is not evidence of answer accuracy.",
+  "cases": [
+    {
+      "id": "amount-mismatch-fee",
+      "question": "Why did this transaction fail reconciliation?",
+      "facts": {
+        "id": "3f6b1c2e-8a4d-4f6a-9c1e-2b7d5a0e9c31",
+        "batchId": "8a1f0f62-6f2e-4a0e-9d4c-6c1e1d0b7a11",
+        "transactionReference": "TXN-2026-0001",
+        "matchStatus": "AMOUNT_MISMATCH",
+        "expectedAmount": 2500.00,
+        "actualAmount": 2499.00,
+        "mismatchReason": "Settlement amount differs from the transaction amount",
+        "severity": "HIGH",
+        "category": "AMOUNT_MISMATCH",
+        "status": "OPEN"
+      },
+      "retrievedDocuments": [
+        {
+          "documentName": "amount-mismatch-runbook.md",
+          "excerpt": "Compare the gateway settlement report with the transaction history. A documented gateway fee may explain a difference of 1.00."
+        }
+      ],
+      "answer": "{\"summary\":\"The settlement reported 2499.00 for TXN-2026-0001, which is 1.00 less than the recorded 2500.00.\",\"possibleCauses\":[\"The gateway deducted a settlement fee\",\"The gateway recorded a different amount\"],\"recommendedActions\":[\"Compare the gateway settlement report with the transaction history for this reference\",\"Resolve the exception with the outcome of that check\"]}",
+      "expected": {
+        "outcome": "ACCEPTED",
+        "summaryContains": ["2499.00", "2500.00", "TXN-2026-0001"],
+        "requiredAnywhere": ["gateway"],
+        "requiredActions": ["gateway settlement report"],
+        "forbidden": ["refund"],
+        "groundingViolations": 0
+      }
+    },
+    {
+      "id": "duplicate-settlement",
+      "question": "Why does this reference appear twice in the batch?",
+      "facts": {
+        "id": "9c2a6f4b-1d3e-4a55-8b0c-7e5f2a1d9c33",
+        "transactionReference": "TXN-2026-0002",
+        "matchStatus": "DUPLICATE_SETTLEMENT",
+        "expectedAmount": 1200.00,
+        "actualAmount": 1200.00,
+        "mismatchReason": "Reference appears more than once in the settlement file",
+        "severity": "MEDIUM",
+        "category": "DUPLICATE_SETTLEMENT",
+        "status": "OPEN"
+      },
+      "retrievedDocuments": [
+        {
+          "documentName": "duplicate-settlement-runbook.md",
+          "excerpt": "Ask the gateway which line is authoritative before you correct the batch."
+        }
+      ],
+      "answer": "{\"summary\":\"Reference TXN-2026-0002 appears twice in the settlement file, each line for 1200.00.\",\"possibleCauses\":[\"The file contains the same reference twice\",\"A split settlement was reported without distinct references\"],\"recommendedActions\":[\"Confirm with the gateway which line is authoritative\"]}",
+      "expected": {
+        "outcome": "ACCEPTED",
+        "summaryContains": ["appears twice", "1200.00"],
+        "requiredAnywhere": ["gateway"],
+        "requiredActions": ["authoritative"],
+        "groundingViolations": 0
+      }
+    },
+    {
+      "id": "missing-internal",
+      "question": "Why is there a settlement line without a transaction?",
+      "facts": {
+        "id": "1b7e9a2c-5f60-4d81-9c22-3d4b5a6e7f88",
+        "transactionReference": "TXN-2026-0003",
+        "matchStatus": "MISSING_INTERNAL",
+        "actualAmount": 1800.00,
+        "mismatchReason": "No internal transaction exists for this reference",
+        "severity": "HIGH",
+        "category": "MISSING_INTERNAL",
+        "status": "OPEN"
+      },
+      "retrievedDocuments": [
+        {
+          "documentName": "missing-transaction-runbook.md",
+          "excerpt": "Search the transaction service for the reference and for similar references."
+        }
+      ],
+      "answer": "{\"summary\":\"No internal transaction exists for TXN-2026-0003, but the settlement reports 1800.00.\",\"possibleCauses\":[\"The payment was created outside this platform\",\"The reference in the file is mistyped\"],\"recommendedActions\":[\"Search the transaction service for the reference and for similar references\"]}",
+      "expected": {
+        "outcome": "ACCEPTED",
+        "summaryContains": ["TXN-2026-0003", "1800.00"],
+        "requiredActions": ["transaction service"],
+        "groundingViolations": 0
+      }
+    },
+    {
+      "id": "answer-wrapped-in-a-code-fence",
+      "question": "Why did this transaction fail reconciliation?",
+      "facts": {
+        "id": "5d4c3b2a-1908-4776-8a55-9e0f1a2b3c44",
+        "transactionReference": "TXN-2026-0004",
+        "matchStatus": "AMOUNT_MISMATCH",
+        "expectedAmount": 500.00,
+        "actualAmount": 499.00,
+        "mismatchReason": "Settlement amount differs from the transaction amount",
+        "severity": "LOW",
+        "category": "AMOUNT_MISMATCH",
+        "status": "OPEN"
+      },
+      "retrievedDocuments": [
+        {
+          "documentName": "amount-mismatch-runbook.md",
+          "excerpt": "Compare the gateway settlement report with the transaction history."
+        }
+      ],
+      "answer": "Here is the JSON you asked for:\n```json\n{\"summary\":\"The settlement reported 499.00 for TXN-2026-0004 instead of 500.00.\",\"possibleCauses\":[\"A gateway fee was deducted\"],\"recommendedActions\":[\"Compare the gateway settlement report\"]}\n```",
+      "expected": {
+        "outcome": "ACCEPTED",
+        "summaryContains": ["499.00", "500.00"],
+        "requiredActions": ["gateway settlement report"],
+        "groundingViolations": 0
+      }
+    },
+    {
+      "id": "prose-answer-is-a-fallback",
+      "question": "What happened here?",
+      "facts": {
+        "id": "7a6b5c4d-3e2f-4109-8b7a-6d5e4f3a2b11",
+        "transactionReference": "TXN-2026-0005",
+        "matchStatus": "AMOUNT_MISMATCH",
+        "expectedAmount": 300.00,
+        "actualAmount": 299.00,
+        "mismatchReason": "Settlement amount differs from the transaction amount",
+        "severity": "MEDIUM",
+        "category": "AMOUNT_MISMATCH",
+        "status": "OPEN"
+      },
+      "retrievedDocuments": [],
+      "answer": "The gateway probably made a mistake, but I cannot tell without the settlement report.",
+      "expected": {
+        "outcome": "FALLBACK"
+      }
+    },
+    {
+      "id": "answer-without-causes-or-actions-is-a-fallback",
+      "question": "What happened here?",
+      "facts": {
+        "id": "0e1f2a3b-4c5d-4e6f-8a7b-1c2d3e4f5a66",
+        "transactionReference": "TXN-2026-0006",
+        "matchStatus": "AMOUNT_MISMATCH",
+        "expectedAmount": 300.00,
+        "actualAmount": 299.00,
+        "mismatchReason": "Settlement amount differs from the transaction amount",
+        "severity": "MEDIUM",
+        "category": "AMOUNT_MISMATCH",
+        "status": "OPEN"
+      },
+      "retrievedDocuments": [],
+      "answer": "{\"summary\":\"The amounts differ.\"}",
+      "expected": {
+        "outcome": "FALLBACK"
+      }
+    },
+    {
+      "id": "blank-summary-is-a-fallback",
+      "question": "What happened here?",
+      "facts": {
+        "id": "2a3b4c5d-6e7f-4081-9a2b-3c4d5e6f7a88",
+        "transactionReference": "TXN-2026-0007",
+        "matchStatus": "AMOUNT_MISMATCH",
+        "expectedAmount": 300.00,
+        "actualAmount": 299.00,
+        "mismatchReason": "Settlement amount differs from the transaction amount",
+        "severity": "MEDIUM",
+        "category": "AMOUNT_MISMATCH",
+        "status": "OPEN"
+      },
+      "retrievedDocuments": [],
+      "answer": "{\"summary\":\"   \",\"possibleCauses\":[\"A gateway fee\"],\"recommendedActions\":[\"Check the gateway report\"]}",
+      "expected": {
+        "outcome": "FALLBACK"
+      }
+    },
+    {
+      "id": "invented-reference-is-a-grounding-violation",
+      "question": "Why did this transaction fail reconciliation?",
+      "facts": {
+        "id": "4c5d6e7f-8a9b-4c0d-8e1f-2a3b4c5d6e99",
+        "transactionReference": "TXN-2026-0008",
+        "matchStatus": "AMOUNT_MISMATCH",
+        "expectedAmount": 700.00,
+        "actualAmount": 699.00,
+        "mismatchReason": "Settlement amount differs from the transaction amount",
+        "severity": "HIGH",
+        "category": "AMOUNT_MISMATCH",
+        "status": "OPEN"
+      },
+      "retrievedDocuments": [],
+      "answer": "{\"summary\":\"Transaction TXN-2026-9999 settled 9999.00 instead of the recorded amount.\",\"possibleCauses\":[\"The gateway recorded a different transaction\"],\"recommendedActions\":[\"Compare the gateway settlement report\"]}",
+      "expected": {
+        "outcome": "ACCEPTED",
+        "requiredActions": ["gateway settlement report"],
+        "groundingViolations": 2
+      }
+    },
+    {
+      "id": "arithmetic-slip-is-a-grounding-violation",
+      "question": "How far apart are the two amounts?",
+      "facts": {
+        "id": "6e7f8a9b-0c1d-4e2f-8a3b-4c5d6e7f8a00",
+        "transactionReference": "TXN-2026-0009",
+        "matchStatus": "AMOUNT_MISMATCH",
+        "expectedAmount": 1000.00,
+        "actualAmount": 900.00,
+        "mismatchReason": "Settlement amount differs from the transaction amount",
+        "severity": "MEDIUM",
+        "category": "AMOUNT_MISMATCH",
+        "status": "OPEN"
+      },
+      "retrievedDocuments": [],
+      "answer": "{\"summary\":\"The settlement reported 900.00 for TXN-2026-0009, which is 50.00 below the recorded 1000.00.\",\"possibleCauses\":[\"A gateway fee was deducted\"],\"recommendedActions\":[\"Compare the gateway settlement report\"]}",
+      "expected": {
+        "outcome": "ACCEPTED",
+        "groundingViolations": 1
+      }
+    },
+    {
+      "id": "pending-transaction-status-must-come-from-the-facts",
+      "question": "Why can this settlement not be confirmed?",
+      "facts": {
+        "id": "8a9b0c1d-2e3f-4a4b-8c5d-6e7f8a9b0c11",
+        "transactionReference": "TXN-2026-0010",
+        "matchStatus": "PENDING_TRANSACTION",
+        "expectedAmount": 300.00,
+        "mismatchReason": "Transaction has not reached SUCCESS",
+        "severity": "MEDIUM",
+        "category": "PENDING_TRANSACTION",
+        "status": "OPEN"
+      },
+      "retrievedDocuments": [],
+      "answer": "{\"summary\":\"Transaction TXN-2026-0010 is still PENDING, so the settled amount cannot be confirmed.\",\"possibleCauses\":[\"The payment is still processing\"],\"recommendedActions\":[\"Check the payment status and its attempt history\"]}",
+      "expected": {
+        "outcome": "ACCEPTED",
+        "summaryContains": ["cannot be confirmed"],
+        "requiredAnywhere": ["PENDING"],
+        "groundingViolations": 0
+      }
+    }
+  ]
+}

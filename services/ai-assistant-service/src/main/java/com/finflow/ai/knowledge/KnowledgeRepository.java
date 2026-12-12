@@ -45,6 +45,16 @@ public class KnowledgeRepository {
                         .addValue("createdAt", Timestamp.from(now)));
     }
 
+    public void insertDocumentRoles(UUID documentId, List<String> roles) {
+        SqlParameterSource[] batch = roles.stream()
+                .map(role -> (SqlParameterSource) new MapSqlParameterSource()
+                        .addValue("documentId", documentId)
+                        .addValue("role", role))
+                .toArray(SqlParameterSource[]::new);
+        jdbc.batchUpdate(
+                "INSERT INTO knowledge_document_roles (document_id, role) VALUES (:documentId, :role)", batch);
+    }
+
     public void insertChunks(List<ChunkInsert> chunks) {
         SqlParameterSource[] batch = chunks.stream()
                 .map(chunk -> (SqlParameterSource) new MapSqlParameterSource()
@@ -65,8 +75,11 @@ public class KnowledgeRepository {
                 """, batch);
     }
 
-    /** Cosine similarity, best first, optionally restricted to one document type. */
-    public List<SearchHit> search(String vectorLiteral, String documentType, int limit) {
+    /**
+     * Cosine similarity, best first, restricted to the caller's role and optionally to one document type. The
+     * role join is part of the query, so a restricted document's chunks are never ranked or returned at all.
+     */
+    public List<SearchHit> search(String vectorLiteral, String documentType, String role, int limit) {
         String sql = """
                 SELECT c.id,
                        c.chunk_content,
@@ -75,6 +88,7 @@ public class KnowledgeRepository {
                        1 - (c.embedding <=> cast(:vector as vector)) AS similarity
                 FROM document_chunks c
                 JOIN knowledge_documents d ON d.id = c.document_id
+                JOIN knowledge_document_roles r ON r.document_id = d.id AND r.role = :role
                 """
                 + (documentType == null ? "" : "WHERE d.document_type = :documentType\n")
                 + """
@@ -84,6 +98,7 @@ public class KnowledgeRepository {
 
         MapSqlParameterSource parameters = new MapSqlParameterSource()
                 .addValue("vector", vectorLiteral)
+                .addValue("role", role)
                 .addValue("limit", limit);
         if (documentType != null) {
             parameters.addValue("documentType", documentType);

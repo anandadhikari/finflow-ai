@@ -28,11 +28,13 @@ public class KnowledgeWriter {
     public StoredDocument store(String documentName,
                                 String documentType,
                                 String content,
+                                List<String> roles,
                                 List<String> chunkTexts,
                                 List<String> embeddingLiterals) {
         Instant now = Instant.now(clock);
         UUID documentId = UUID.randomUUID();
         repository.insertDocument(documentId, documentName, documentType, content, now);
+        repository.insertDocumentRoles(documentId, roles);
         repository.insertChunks(IntStream.range(0, chunkTexts.size())
                 .mapToObj(index -> new KnowledgeRepository.ChunkInsert(
                         UUID.randomUUID(),

@@ -14,9 +14,13 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -85,13 +89,42 @@ public class InvestigationService {
         this.clock = clock;
     }
 
-    public InvestigationResponse investigate(InvestigationRequest request) {
+    public InvestigationResponse investigate(InvestigationRequest request, String role) {
         ExceptionFacts facts = factsProvider.fetch(request.exceptionId());
+        String question = request.question().strip();
+        String questionHash = questionHash(request.exceptionId(), question, role);
+        Instant now = Instant.now(clock);
+
+        Optional<StoredInvestigation> reusable = repository.findReusable(
+                request.exceptionId(), questionHash, now.minus(properties.cacheTtl()));
+        if (reusable.isPresent()) {
+            StoredInvestigation previous = reusable.get();
+            StoredInvestigation audit = new StoredInvestigation(
+                    UUID.randomUUID(),
+                    request.exceptionId(),
+                    question,
+                    questionHash,
+                    facts.category() == null ? facts.matchStatus() : facts.category(),
+                    previous.summary(),
+                    previous.possibleCauses(),
+                    previous.recommendedActions(),
+                    previous.sources(),
+                    previous.contextLines(),
+                    factsJson(facts),
+                    previous.modelName(),
+                    false,
+                    true,
+                    now);
+            repository.insert(audit);
+            log.info("Investigation {} reused {} for exception {} (TTL {})",
+                    audit.id(), previous.id(), request.exceptionId(), properties.cacheTtl());
+            return toResponse(audit);
+        }
 
         String retrievalQuery = (request.question() + ' '
                 + (facts.matchStatus() == null ? "" : facts.matchStatus())).strip();
         List<SearchHit> hits = bounded(
-                () -> searchService.searchContext(retrievalQuery, properties.defaultTopK()),
+                () -> searchService.searchContext(retrievalQuery, properties.defaultTopK(), role),
                 properties.retrievalTimeout(),
                 "vector retrieval")
                 .orElseGet(List::of);
@@ -114,7 +147,8 @@ public class InvestigationService {
         StoredInvestigation stored = new StoredInvestigation(
                 UUID.randomUUID(),
                 request.exceptionId(),
-                request.question().strip(),
+                question,
+                questionHash,
                 facts.category() == null ? facts.matchStatus() : facts.category(),
                 answer.summary(),
                 answer.possibleCauses(),
@@ -124,7 +158,8 @@ public class InvestigationService {
                 factsJson(facts),
                 degraded ? FALLBACK_MODEL : properties.chatModel(),
                 degraded,
-                Instant.now(clock));
+                false,
+                now);
         repository.insert(stored);
 
         log.info("Investigation {} for exception {}: model={}, degraded={}, sources={}",
@@ -217,6 +252,22 @@ public class InvestigationService {
         }
     }
 
+    /**
+     * Stable key for "the same question about the same exception by a caller with the same retrieval role".
+     * The role is part of the key so an answer whose sources were retrieved for an admin is never served to an
+     * operator.
+     */
+    private static String questionHash(UUID exceptionId, String question, String role) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] hash = digest.digest((exceptionId + "\n" + role + "\n" + question)
+                    .getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(hash);
+        } catch (NoSuchAlgorithmException unavailable) {
+            throw new IllegalStateException("SHA-256 must be available on this JVM", unavailable);
+        }
+    }
+
     private static String truncate(String value, int max) {
         if (value == null) {
             return "";
@@ -242,6 +293,7 @@ public class InvestigationService {
                 stored.recommendedActions(),
                 stored.sources(),
                 stored.degraded(),
+                stored.cached(),
                 stored.modelName(),
                 stored.createdAt());
     }

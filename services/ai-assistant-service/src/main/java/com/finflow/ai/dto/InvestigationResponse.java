@@ -21,6 +21,7 @@ public record InvestigationResponse(
         List<String> recommendedActions,
         List<String> sources,
         boolean degraded,
+        boolean cached,
         String modelName,
         Instant createdAt
 ) {

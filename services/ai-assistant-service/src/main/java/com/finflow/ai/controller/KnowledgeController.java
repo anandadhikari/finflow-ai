@@ -5,6 +5,7 @@ import com.finflow.ai.dto.KnowledgeSearchResponse;
 import com.finflow.ai.dto.KnowledgeUploadResponse;
 import com.finflow.ai.knowledge.KnowledgeIngestionService;
 import com.finflow.ai.knowledge.KnowledgeSearchService;
+import com.finflow.ai.security.CurrentRole;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -13,6 +14,7 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -48,16 +50,20 @@ public class KnowledgeController {
             @RequestParam(defaultValue = "RUNBOOK")
             @Pattern(regexp = "^[A-Z][A-Z_]{1,29}$", message = "documentType must be upper-case, for example RUNBOOK")
             String documentType,
-            @RequestParam(required = false) @Size(max = 200) String documentName) {
+            @RequestParam(required = false) @Size(max = 200) String documentName,
+            @Parameter(description = "Comma-separated roles allowed to retrieve it: OPERATOR, ADMIN "
+                    + "(default both)")
+            @RequestParam(required = false) @Size(max = 100) String roles) {
 
-        KnowledgeUploadResponse response = ingestionService.ingest(file, documentType, documentName);
+        KnowledgeUploadResponse response = ingestionService.ingest(file, documentType, documentName, roles);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
     @PostMapping("/search")
     @Operation(summary = "Search the knowledge base",
             description = "Cosine similarity over pgvector, optionally filtered by document type.")
-    public KnowledgeSearchResponse search(@Valid @RequestBody KnowledgeSearchRequest request) {
-        return searchService.search(request);
+    public KnowledgeSearchResponse search(@Valid @RequestBody KnowledgeSearchRequest request,
+                                          Authentication authentication) {
+        return searchService.search(request, CurrentRole.of(authentication));
     }
 }

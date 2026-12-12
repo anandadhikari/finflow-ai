@@ -7,6 +7,11 @@ import com.finflow.ai.facts.ExceptionFactsNotFoundException;
 import com.finflow.ai.facts.ExceptionFactsProvider;
 import com.finflow.ai.llm.AnswerGenerator;
 import com.finflow.ai.llm.TextEmbedder;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.PDPageContentStream;
+import org.apache.pdfbox.pdmodel.font.PDType1Font;
+import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -19,6 +24,8 @@ import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -27,19 +34,25 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -75,6 +88,7 @@ class AiAssistantIntegrationTest {
     static final AtomicReference<Supplier<String>> ANSWER = new AtomicReference<>();
     static final AtomicReference<String> LAST_SYSTEM_PROMPT = new AtomicReference<>();
     static final AtomicBoolean EMBEDDINGS_DOWN = new AtomicBoolean(false);
+    static final AtomicInteger MODEL_CALLS = new AtomicInteger();
 
     @Container
     @ServiceConnection
@@ -93,6 +107,57 @@ class AiAssistantIntegrationTest {
         ANSWER.set(() -> VALID_ANSWER);
         LAST_SYSTEM_PROMPT.set(null);
         EMBEDDINGS_DOWN.set(false);
+        MODEL_CALLS.set(0);
+    }
+
+    @Test
+    void reusesAnIdenticalQuestionWithinTheTtlWithoutCallingTheModelAgain() throws Exception {
+        UUID exceptionId = UUID.randomUUID();
+        FACTS.set(facts(exceptionId));
+        String question = "Why did this transaction fail reconciliation?";
+
+        JsonNode first = investigate(exceptionId, question, 201);
+        assertFalse(first.get("cached").asBoolean());
+        assertEquals(1, MODEL_CALLS.get());
+
+        JsonNode second = investigate(exceptionId, question, 201);
+        assertTrue(second.get("cached").asBoolean(), "the second identical question must reuse the answer");
+        assertEquals(1, MODEL_CALLS.get(), "the model must not be called for a cache hit");
+        assertEquals(first.get("summary").asText(), second.get("summary").asText());
+        assertNotEquals(first.get("investigationId").asText(), second.get("investigationId").asText(),
+                "the cache hit is still audited as its own request");
+    }
+
+    @Test
+    void doesNotShareACachedAnswerAcrossRoles() throws Exception {
+        UUID exceptionId = UUID.randomUUID();
+        FACTS.set(facts(exceptionId));
+        String question = "Why did this transaction fail reconciliation?";
+
+        JsonNode asAdmin = investigateAs(exceptionId, question, "ADMIN", 201);
+        assertFalse(asAdmin.get("cached").asBoolean());
+
+        JsonNode asOperator = investigateAs(exceptionId, question, "OPERATOR", 201);
+        assertFalse(asOperator.get("cached").asBoolean(),
+                "an answer retrieved for an admin must not be reused for an operator");
+        assertEquals(2, MODEL_CALLS.get());
+    }
+
+    @Test
+    void doesNotReuseADegradedAnswer() throws Exception {
+        UUID exceptionId = UUID.randomUUID();
+        FACTS.set(facts(exceptionId));
+        String question = "What happened here?";
+        ANSWER.set(() -> "I am not sure what happened.");
+
+        JsonNode degraded = investigate(exceptionId, question, 201);
+        assertTrue(degraded.get("degraded").asBoolean());
+
+        ANSWER.set(() -> VALID_ANSWER);
+        JsonNode recovered = investigate(exceptionId, question, 201);
+        assertFalse(recovered.get("cached").asBoolean(), "a fallback answer must not be cached");
+        assertFalse(recovered.get("degraded").asBoolean());
+        assertEquals(2, MODEL_CALLS.get(), "the recovered model must be asked again");
     }
 
     @Test
@@ -110,6 +175,30 @@ class AiAssistantIntegrationTest {
 
         JsonNode otherType = search(content, "OTHER");
         assertEquals(0, otherType.get("results").size());
+    }
+
+    @Test
+    void ingestsAPdfRunbookAndMakesItsTextSearchable() throws Exception {
+        String name = "pdf-runbook-" + suffix() + ".pdf";
+        String text = "PDF escalation procedure for settlement mismatches. Reference " + name;
+
+        mockMvc.perform(multipart("/api/v1/ai/knowledge/upload")
+                        .file(new MockMultipartFile("file", name, "application/pdf", pdf(text)))
+                        .param("documentType", "RUNBOOK"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.characters").value(org.hamcrest.Matchers.greaterThan(0)));
+
+        JsonNode found = search(text, "RUNBOOK");
+        assertTrue(containsDocument(found, name), "the extracted PDF text must be searchable; got " + found);
+    }
+
+    @Test
+    void rejectsAFileWithAPdfExtensionThatCannotBeParsed() throws Exception {
+        mockMvc.perform(multipart("/api/v1/ai/knowledge/upload")
+                        .file(new MockMultipartFile("file", "broken-" + suffix() + ".pdf", "application/pdf",
+                                "this is not a pdf".getBytes(StandardCharsets.UTF_8)))
+                        .param("documentType", "RUNBOOK"))
+                .andExpect(status().isBadRequest());
     }
 
     @Test
@@ -217,6 +306,27 @@ class AiAssistantIntegrationTest {
     }
 
     @Test
+    void restrictsRetrievalToTheCallersRole() throws Exception {
+        String name = "admin-only-" + suffix() + ".md";
+        String content = "Admin-only escalation procedure. Document reference: " + name;
+        JsonNode uploaded = uploadResponse(name, content, "ADMIN", 201);
+        assertEquals(List.of("ADMIN"), objectMapper.convertValue(uploaded.get("allowedRoles"),
+                objectMapper.getTypeFactory().constructCollectionType(List.class, String.class)));
+
+        JsonNode asAdmin = searchAs(content, "RUNBOOK", "ADMIN");
+        assertTrue(containsDocument(asAdmin, name), "an admin must retrieve the document; got " + asAdmin);
+
+        JsonNode asOperator = searchAs(content, "RUNBOOK", "OPERATOR");
+        assertFalse(containsDocument(asOperator, name),
+                "an operator must not retrieve a document restricted to ADMIN; got " + asOperator);
+    }
+
+    @Test
+    void rejectsAnUnknownRetrievalRoleOnUpload() throws Exception {
+        upload("role-" + suffix() + ".md", "A runbook", "OPERATOR,AUDITOR", 400);
+    }
+
+    @Test
     void returnsNotFoundForAnUnknownInvestigation() throws Exception {
         mockMvc.perform(get("/api/v1/ai/investigations/{id}", UUID.randomUUID()))
                 .andExpect(status().isNotFound());
@@ -234,11 +344,26 @@ class AiAssistantIntegrationTest {
     }
 
     private void upload(String name, String content, int expectedStatus) throws Exception {
-        mockMvc.perform(multipart("/api/v1/ai/knowledge/upload")
-                        .file(new MockMultipartFile("file", name, "text/markdown",
-                                content.getBytes(StandardCharsets.UTF_8)))
-                        .param("documentType", "RUNBOOK"))
-                .andExpect(status().is(expectedStatus));
+        upload(name, content, null, expectedStatus);
+    }
+
+    private void upload(String name, String content, String roles, int expectedStatus) throws Exception {
+        uploadResponse(name, content, roles, expectedStatus);
+    }
+
+    private JsonNode uploadResponse(String name, String content, String roles, int expectedStatus)
+            throws Exception {
+        var request = multipart("/api/v1/ai/knowledge/upload")
+                .file(new MockMultipartFile("file", name, "text/markdown",
+                        content.getBytes(StandardCharsets.UTF_8)))
+                .param("documentType", "RUNBOOK");
+        if (roles != null) {
+            request = request.param("roles", roles);
+        }
+        MvcResult result = mockMvc.perform(request)
+                .andExpect(status().is(expectedStatus))
+                .andReturn();
+        return readTree(result.getResponse().getContentAsString(StandardCharsets.UTF_8));
     }
 
     private JsonNode search(String query, String documentType) throws Exception {
@@ -250,6 +375,62 @@ class AiAssistantIntegrationTest {
                 .andExpect(status().isOk())
                 .andReturn();
         return readTree(result.getResponse().getContentAsString(StandardCharsets.UTF_8));
+    }
+
+    private JsonNode investigateAs(UUID exceptionId, String question, String role, int expectedStatus)
+            throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/v1/ai/investigations")
+                        .with(as(role))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"exceptionId":"%s","question":"%s"}
+                                """.formatted(exceptionId, question)))
+                .andExpect(status().is(expectedStatus))
+                .andReturn();
+        return readTree(result.getResponse().getContentAsString(StandardCharsets.UTF_8));
+    }
+
+    private JsonNode searchAs(String query, String documentType, String role) throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/v1/ai/knowledge/search")
+                        .with(as(role))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"query":"%s","topK":20,"documentType":"%s"}
+                                """.formatted(query.replace("\n", " "), documentType)))
+                .andExpect(status().isOk())
+                .andReturn();
+        return readTree(result.getResponse().getContentAsString(StandardCharsets.UTF_8));
+    }
+
+    private static byte[] pdf(String text) throws IOException {
+        try (PDDocument document = new PDDocument(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            PDPage page = new PDPage();
+            document.addPage(page);
+            try (PDPageContentStream content = new PDPageContentStream(document, page)) {
+                content.beginText();
+                content.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA), 12);
+                content.newLineAtOffset(50, 700);
+                content.showText(text);
+                content.endText();
+            }
+            document.save(out);
+            return out.toByteArray();
+        }
+    }
+
+    private static boolean containsDocument(JsonNode searchResponse, String documentName) {
+        for (JsonNode result : searchResponse.get("results")) {
+            if (documentName.equals(result.get("documentName").asText())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static org.springframework.test.web.servlet.request.RequestPostProcessor as(String role) {
+        return authentication(new UsernamePasswordAuthenticationToken(
+                role.toLowerCase() + ".user", "n/a",
+                List.of(new SimpleGrantedAuthority("ROLE_" + role))));
     }
 
     private JsonNode readTree(String json) {
@@ -304,6 +485,7 @@ class AiAssistantIntegrationTest {
         @Primary
         AnswerGenerator fakeAnswerGenerator() {
             return (systemPrompt, userPrompt) -> {
+                MODEL_CALLS.incrementAndGet();
                 LAST_SYSTEM_PROMPT.set(systemPrompt);
                 return ANSWER.get().get();
             };

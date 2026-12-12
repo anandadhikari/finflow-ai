@@ -77,7 +77,7 @@ class HttpExceptionFactsProviderTest {
 
     private static AiProperties properties() {
         return new AiProperties("llama3.2", "nomic-embed-text", 768,
-                Duration.ofSeconds(20), Duration.ofSeconds(10), 4, 400, BASE_URL);
+                Duration.ofSeconds(20), Duration.ofSeconds(10), Duration.ofMinutes(10), 4, 400, BASE_URL);
     }
 
     private static JwtIssuer jwtIssuer() {
