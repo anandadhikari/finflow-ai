@@ -1,0 +1,85 @@
+spring:
+  application:
+    name: notification-service
+  lifecycle:
+    timeout-per-shutdown-phase: ${SHUTDOWN_TIMEOUT:20s}
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/finflow_notification}
+    username: ${DB_USERNAME:finflow}
+    password: ${DB_PASSWORD:finflow}
+    hikari:
+      maximum-pool-size: ${DB_POOL_MAX:5}
+      minimum-idle: ${DB_POOL_MIN:2}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+
+server:
+  port: ${SERVER_PORT:8085}
+  shutdown: graceful
+
+finflow:
+  security:
+    issuer: ${JWT_ISSUER:finflow}
+    ttl: ${JWT_TTL:PT1H}
+    secret: ${JWT_SECRET:}
+  kafka:
+    consumer-group: notification-service
+    producer-max-block-ms: ${KAFKA_PRODUCER_MAX_BLOCK_MS:5000}
+  outbox:
+    poll-interval-ms: ${OUTBOX_POLL_INTERVAL_MS:1000}
+    batch-size: ${OUTBOX_BATCH_SIZE:50}
+    send-timeout-ms: ${OUTBOX_SEND_TIMEOUT_MS:5000}
+    max-publish-attempts: ${OUTBOX_MAX_PUBLISH_ATTEMPTS:100}
+  notification:
+    recipient: ${NOTIFICATION_RECIPIENT:ops@finflow.local}
+    channel: ${NOTIFICATION_CHANNEL:WEBHOOK}
+    # Set these to deliver for real. Without them the sender logs a simulated delivery.
+    webhook-url: ${NOTIFICATION_WEBHOOK_URL:}
+    email-from: ${NOTIFICATION_EMAIL_FROM:}
+    max-attempts: ${NOTIFICATION_MAX_ATTEMPTS:3}
+    retry-interval-ms: ${NOTIFICATION_RETRY_INTERVAL_MS:30000}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db
+  prometheus:
+    metrics:
+      export:
+        enabled: ${PROMETHEUS_EXPORT_ENABLED:true}
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING_PROBABILITY:0.1}
+  otlp:
+    tracing:
+      endpoint: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:http://localhost:4318/v1/traces}
+
+info:
+  app:
+    name: notification-service
+    version: 0.1.0
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
