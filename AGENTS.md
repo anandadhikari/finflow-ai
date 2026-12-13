@@ -582,8 +582,9 @@ Prometheus metrics (Spring Actuator/Micrometer), Grafana dashboards, OpenTelemet
       separately (`docs/performance/reconciliation-2026-12-08.md`), and AI latency remains unmeasured and is
       not claimed.
 
-**Current focus:** _Milestones 1-15 are complete and CI is green. Tier 1 (Milestone 16) is closed except one
-external check: an inspected end-to-end producer → consumer trace. Reconciliation batch throughput is measured
+**Current focus:** _Milestones 1-15 are complete and CI is green. Tier 1 (Milestone 16) is closed: an end-to-end
+producer → broker → consumer trace was captured and inspected on 2026-12-13
+(`docs/observability/end-to-end-trace-2026-12-13.md`). Reconciliation batch throughput is measured
 (all-unmatched workload, 751 rows/s at 5k and 799–944 rows/s at 10k; see
 `docs/performance/reconciliation-2026-12-08.md`). The connection budget (Hikari cap 5, `max_connections` 150, HPA caps), rolling update
 and pod-kill recovery are verified; the other services still need a rebuild/redeploy to pick up the Hikari cap.
@@ -632,8 +633,8 @@ fixed-topic, ADMIN-only, audited DLT replay endpoint (payment, transaction, reco
 reconciliation batch throughput was measured (751 rows/s at 5k, 799–944 rows/s at 10k all-unmatched) and recorded
 in `docs/performance/reconciliation-2026-12-08.md`; canary/blue-green manifests and a rollback runbook were added
 under `infrastructure/kubernetes/canary/` (YAML parsed, not applied — no cluster in this environment). Auth
-hardening is an explicit scope decision (ADR 0023). Remaining blockers are external: a live model run for answer
-quality, and a cluster for the end-to-end trace, broker-drop chaos and live canary exercise.
+hardening is an explicit scope decision (ADR 0023). Remaining blockers are external: a cluster for the
+broker-drop chaos and live canary exercise, and an AI latency measurement.
 
 **2026-12-12 — Exception reopen (ADR 0026):** a `RESOLVED` or `IGNORED` exception returns to `OPEN` through
 `PATCH /api/v1/reconciliation/exceptions/{id}/reopen` with a required `reason`. The row's resolution fields are
@@ -664,6 +665,14 @@ word "authoritative" in one action, "cannot be confirmed" in the pending case). 
 completeness proxy, not an accuracy measure. The open external items, the checked reasons and the rechecked free
 space (about 160 GB on `C:` on 2026-12-13, so disk space is no longer the blocker) are recorded in
 `docs/evaluation/README.md`.
+
+**2026-12-13 — End-to-end trace inspected and a Compose smoke test added:** the full Compose stack ran with
+sampling at 1.0. One transaction through the gateway reached `SUCCESS`, and the collector log held both a
+gateway → transaction HTTP trace and a `payment-events` producer → consumer trace with the same trace id. The
+inspection also found that the outbox publisher starts a new trace, so the request trace and the Kafka trace are
+separate; carrying the trace context in the outbox row is recorded as an open improvement. `scripts/smoke/compose-smoke.sh`
+now repeats the token → create → settle check and passed against the running stack. See
+`docs/observability/end-to-end-trace-2026-12-13.md`.
 
 ### Decision log
 _Record key decisions here and as ADRs in `docs/decisions/`._
@@ -893,9 +902,11 @@ images and pick up the Hikari/postgres/HPA changes on their next build. The gate
   the three workflows have run green, so Milestones 1 and 13 are ticked.
 - Kafka **consumer-side spans are enabled** (Milestone 16) on the listener containers of transaction, payment,
   reconciliation and notification (observation registry + `setObservationEnabled(true)`), alongside the producer
-  send spans. An end-to-end producer → broker → consumer trace has not yet been captured and inspected in the
-  collector, so that completion criterion is still open; the event envelope's `traceId`/`spanId` remains the
-  fallback correlation link.
+  send spans. One producer → broker → consumer trace was captured and inspected on 2026-12-13 (trace
+  `861559927f823017321606072a526023`: `payment-events send` in the payment outbox publisher and
+  `payment-events receive` in the transaction consumer), and a gateway → transaction HTTP trace was inspected too.
+  The check also found a limit: the outbox publisher starts a new trace, so one trace does not run from the HTTP
+  request to the consumer. See `docs/observability/end-to-end-trace-2026-12-13.md`.
 - Grafana ships one provisioned dashboard and no alert rules; alerting needs a target service and an on-call
   story this project does not have.
 - Spring Boot 3.5 OSS support ended June 2026. Staying on 3.5.16 is deliberate (ADR 0001). Moving to Boot 4 would also move Spring AI to 2.x and needs an explicit `AGENTS.md` change.

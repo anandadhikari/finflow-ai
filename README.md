@@ -714,7 +714,7 @@ kept in step with the code rather than being an aspiration.
 
 ### Milestone 16 — Reliability and observability closure (Tier 1)
 
-**Status:** Complete except an inspected end-to-end trace.
+**Status:** Complete. The end-to-end trace was captured and inspected on 2026-12-13.
 
 **Completed so far:**
 - Authorized, audit-logged DLT replay endpoints (ADMIN role) with the `dlt_replay_audit` table and Testcontainers
@@ -737,8 +737,11 @@ kept in step with the code rather than being an aspiration.
 
 - ~~Reconciliation batch benchmark~~ — measured: 5,000 rows at 751 rows/s and 10,000 rows at 799–944 rows/s for an
   all-unmatched batch on one host. Method and limits: `docs/performance/reconciliation-2026-12-08.md`.
-- A single end-to-end trace has not been inspected in the collector. Consumer observation is enabled on all four
-  consumers, but no producer → broker → consumer trace has been captured and reviewed yet.
+- ~~A single end-to-end trace~~ — **inspected on 2026-12-13**: one trace holds a `payment-events` send (payment
+  outbox publisher) and a `payment-events` receive (transaction consumer) with the same trace id, and a second
+  trace holds the gateway → transaction HTTP spans. The inspection found that the outbox publisher starts a new
+  trace, so the request and the event are not in one trace. Evidence and limits:
+  `docs/observability/end-to-end-trace-2026-12-13.md`.
 - The other services still need a rebuild/redeploy to pick up the Hikari pool cap and the HPA `maxReplicas`
   changes; only transaction-service was rebuilt for the connection-budget verification.
 
@@ -927,15 +930,15 @@ Milestones 16–18 are solid. Items are independent and can be taken one at a ti
 
 The evaluation harness now exists and runs in CI over a versioned corpus (ADR 0025); one live prompt-v3 run was
 recorded, but live-model answer quality still needs inspection and a better prompt, so no accuracy number is
-reported. Milestone 19 implementation and the backlog pass (ADR 0024) are done; the only leftovers are external:
-an inspected end-to-end collector trace, broker-drop chaos, a live canary exercise, and an AI latency measurement,
-with no cluster and no measurement run in this environment.
+reported. Milestone 19 implementation and the backlog pass (ADR 0024) are done, and the end-to-end trace was
+inspected on 2026-12-13. The leftovers are external: broker-drop chaos, a live canary exercise and an AI latency
+measurement, with no cluster and no measurement run in this environment. `scripts/smoke/compose-smoke.sh` repeats
+the token → create → settle check against the Compose stack.
 
 ### Known blockers (checked 2026-12-13)
 
 | Item | State | Reason |
 |---|---|---|
-| End-to-end Compose trace (producer → broker → consumer, inspected in the collector) | Open | The trace was not captured and inspected in this pass. |
 | Broker-drop / chaos test | Open | Needs a running cluster. The `minikube` binary is not installed on this machine. |
 | Live canary exercise | Open | The canary manifests are parsed, not applied, because no cluster is available. |
 | AI latency measurement | Open | No fixed-model load run has been made, so no latency number is claimed. |

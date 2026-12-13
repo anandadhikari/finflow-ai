@@ -106,14 +106,14 @@ These items are still open, and these were the reasons checked on 2026-12-13:
 
 | Item | State | Reason |
 |---|---|---|
-| End-to-end Compose trace (producer → broker → consumer, inspected in the collector) | Open | No cluster is needed for Compose, but the run requires the full stack and an inspected trace; it was not done in this pass. |
 | Broker-drop / chaos test | Open | Needs a running cluster. The `minikube` binary is not installed on this machine. |
 | Live canary exercise | Open | Same: the canary manifests are parsed but not applied, because no cluster is available. |
 | AI latency measurement | Open | No latency run has been made with a fixed model and a load tool; the numbers would be unmeasured, so none are claimed. |
 
 A previous note said the checks were blocked by only about 1.4 GB of free space on `C:`. That is no longer true:
 `C:` had about 160 GB free on 2026-12-13. Free space is not the current blocker. The blockers above are the
-missing cluster and the missing measurement run.
+missing cluster and the missing measurement run. The end-to-end Compose trace is no longer on this list; it was
+captured and inspected on 2026-12-13 (`docs/observability/end-to-end-trace-2026-12-13.md`).
 
 ## Changing the corpus
 
