@@ -30,7 +30,7 @@ class InvestigationEvaluationTest {
         GoldenSet.Corpus corpus = corpus();
         assertNotNull(corpus.version(), "the corpus must be versioned");
         assertNotNull(corpus.model(), "the corpus must name the model it targets");
-        assertEquals("prompts/investigation-v1.st", corpus.promptTemplate(),
+        assertEquals("prompts/investigation-v3.st", corpus.promptTemplate(),
                 "a corpus targets exactly one prompt template version");
         assertTrue(corpus.cases().size() >= 10, "the corpus must keep its coverage of answer shapes");
 

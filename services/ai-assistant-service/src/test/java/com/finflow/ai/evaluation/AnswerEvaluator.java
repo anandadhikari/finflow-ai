@@ -69,11 +69,40 @@ public final class AnswerEvaluator {
         }
 
         ParsedAnswer answer = parsed.get();
-        String summary = answer.summary();
-        String all = summary + "\n" + String.join("\n", answer.possibleCauses()) + "\n"
-                + String.join("\n", answer.recommendedActions());
-        String summaryLower = summary.toLowerCase(Locale.ROOT);
-        String allLower = all.toLowerCase(Locale.ROOT);
+        failures.addAll(rubricFailures(goldenCase, answer));
+        String all = allText(answer);
+        List<String> groundingViolations = groundingViolations(goldenCase, all);
+        if (groundingViolations.size() != goldenCase.expected().expectedGroundingViolations()) {
+            failures.add("expected %d grounding violation(s) but found %d: %s".formatted(
+                    goldenCase.expected().expectedGroundingViolations(),
+                    groundingViolations.size(),
+                    groundingViolations));
+        }
+        return new CaseResult(goldenCase.id(), expectedOutcome, actualOutcome, List.copyOf(failures),
+                List.copyOf(groundingViolations));
+    }
+
+    /**
+     * Checks the answer text against the corpus rubric only: required facts in the summary, required text
+     * anywhere, required actions and forbidden text. The parser outcome is deliberately not part of this check,
+     * because a live answer is scored on its content and its grounding separately from whether the pipeline would
+     * accept it. An answer that does not parse as JSON has no rubric item that can be met, so it fails.
+     */
+    public ContentResult evaluateContent(GoldenSet.GoldenCase goldenCase, String answerText,
+                                         InvestigationAnswerParser parser) {
+        Optional<ParsedAnswer> parsed = parser.parse(answerText);
+        if (parsed.isEmpty()) {
+            return new ContentResult(false,
+                    List.of("the answer did not parse as JSON, so no rubric item could be checked"));
+        }
+        List<String> failures = rubricFailures(goldenCase, parsed.get());
+        return new ContentResult(failures.isEmpty(), List.copyOf(failures));
+    }
+
+    private static List<String> rubricFailures(GoldenSet.GoldenCase goldenCase, ParsedAnswer answer) {
+        List<String> failures = new ArrayList<>();
+        String summaryLower = answer.summary().toLowerCase(Locale.ROOT);
+        String allLower = allText(answer).toLowerCase(Locale.ROOT);
 
         for (String required : goldenCase.expected().summaryContains()) {
             if (!summaryLower.contains(required.toLowerCase(Locale.ROOT))) {
@@ -97,16 +126,12 @@ public final class AnswerEvaluator {
                 failures.add("the answer contains the forbidden text \"%s\"".formatted(forbidden));
             }
         }
+        return failures;
+    }
 
-        List<String> groundingViolations = groundingViolations(goldenCase, all);
-        if (groundingViolations.size() != goldenCase.expected().expectedGroundingViolations()) {
-            failures.add("expected %d grounding violation(s) but found %d: %s".formatted(
-                    goldenCase.expected().expectedGroundingViolations(),
-                    groundingViolations.size(),
-                    groundingViolations));
-        }
-        return new CaseResult(goldenCase.id(), expectedOutcome, actualOutcome, List.copyOf(failures),
-                List.copyOf(groundingViolations));
+    private static String allText(ParsedAnswer answer) {
+        return answer.summary() + "\n" + String.join("\n", answer.possibleCauses()) + "\n"
+                + String.join("\n", answer.recommendedActions());
     }
 
     /**
@@ -184,6 +209,10 @@ public final class AnswerEvaluator {
             tokens.add(matcher.group());
         }
         return tokens;
+    }
+
+    /** The result of the rubric-only content check. {@code passed} is true when {@code failures} is empty. */
+    public record ContentResult(boolean passed, List<String> failures) {
     }
 
     public record CaseResult(String id, String expectedOutcome, String actualOutcome, List<String> failures,

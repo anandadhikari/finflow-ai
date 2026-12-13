@@ -1,7 +1,7 @@
 {
-  "version": "2026-12-12",
+  "version": "2026-12-12.2",
   "model": "llama3.2",
-  "promptTemplate": "prompts/investigation-v1.st",
+  "promptTemplate": "prompts/investigation-v3.st",
   "notes": "Versioned evaluation corpus. The answers are constructed fixtures that cover the answer shapes and failure modes the pipeline must handle: a well-formed answer, a fenced answer, prose, missing fields, a blank summary, an invented reference, an arithmetic slip and an invented status. They are not a recording of model output, so this corpus supports contract and grounding checks only; it is not evidence of answer accuracy.",
   "cases": [
     {

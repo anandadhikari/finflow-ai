@@ -2,14 +2,13 @@ package com.finflow.ai.evaluation;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.finflow.ai.facts.ExceptionFacts;
 import com.finflow.ai.investigation.InvestigationAnswerParser;
+import com.finflow.ai.investigation.InvestigationPromptInputs;
 import com.finflow.ai.investigation.InvestigationPrompts;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 
 import java.io.InputStream;
-import java.math.BigDecimal;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -18,6 +17,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -30,8 +30,12 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 /**
  * Optional live run of the same corpus against a local Ollama model. It is skipped unless
  * {@code FINFLOW_EVAL_LIVE=true}, so CI stays independent of a model server. The run writes the answers and the
- * measured checks to {@code target/ai-eval/report.json}; it asserts that the model answered, not that the answers
- * are correct, because a live answer varies between runs and must not gate the build.
+ * measured checks to {@code target/ai-eval/report.json}.
+ *
+ * <p>The prompt is built by {@link InvestigationPromptInputs}, the same class production uses, so the model sees
+ * the same facts and context block an operator request produces. Each answer is scored twice: the rubric content
+ * check ({@link AnswerEvaluator#evaluateContent}) and the grounding check. A live answer must have zero grounding
+ * violations; the fixture's expected violation count is a property of the corpus fixture, not of a live answer.
  *
  * <pre>
  * FINFLOW_EVAL_LIVE=true AI_EVAL_OLLAMA_URL=http://localhost:11434 AI_EVAL_MODEL=llama3.2 \
@@ -56,35 +60,58 @@ class LiveModelEvaluationTest {
         HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
 
         List<Map<String, Object>> results = new ArrayList<>();
+        int passed = 0;
+        int groundingViolations = 0;
         for (GoldenSet.GoldenCase goldenCase : corpus.cases()) {
-            String systemPrompt = prompts.systemPrompt(factsBlock(goldenCase.facts()),
-                    contextBlock(goldenCase.retrievedDocuments()));
+            String systemPrompt = prompts.systemPrompt(
+                    InvestigationPromptInputs.factsBlock(goldenCase.facts()),
+                    InvestigationPromptInputs.contextBlock(excerpts(goldenCase)));
             String answer = chat(client, baseUrl, model, timeout, systemPrompt,
                     prompts.userPrompt(goldenCase.question()));
-            GoldenSet.Expectation contractOnly = new GoldenSet.Expectation(
+
+            GoldenSet.Expectation contractAndGroundingOnly = new GoldenSet.Expectation(
                     "ACCEPTED", List.of(), List.of(), List.of(), List.of(), 0);
             GoldenSet.GoldenCase live = new GoldenSet.GoldenCase(goldenCase.id(), goldenCase.question(),
-                    goldenCase.facts(), goldenCase.retrievedDocuments(), answer, contractOnly);
+                    goldenCase.facts(), goldenCase.retrievedDocuments(), answer, contractAndGroundingOnly);
             AnswerEvaluator.CaseResult result = evaluator.evaluate(live, parser);
+            AnswerEvaluator.ContentResult content = evaluator.evaluateContent(goldenCase, answer, parser);
+
+            boolean grounded = result.groundingViolations().isEmpty();
+            boolean accepted = "ACCEPTED".equals(result.actualOutcome());
+            boolean casePassed = accepted && grounded && content.passed();
+            if (casePassed) {
+                passed++;
+            }
+            groundingViolations += result.groundingViolations().size();
 
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("id", goldenCase.id());
             row.put("outcome", result.actualOutcome());
+            row.put("rubricPassed", content.passed());
+            row.put("rubricFailures", content.failures());
             row.put("groundingViolations", result.groundingViolations());
+            row.put("passed", casePassed);
             row.put("answer", answer);
             results.add(row);
-            System.out.printf("  %-52s %-8s %s%n", result.id(), result.actualOutcome(),
-                    result.groundingViolations().isEmpty() ? "grounded" : result.groundingViolations());
+            System.out.printf("  %-52s %-8s rubric=%s grounded=%s failures=%s%n",
+                    result.id(), result.actualOutcome(), content.passed(), grounded, content.failures());
         }
 
         Path report = Path.of("target", "ai-eval", "report.json");
         Files.createDirectories(report.getParent());
         Map<String, Object> document = new LinkedHashMap<>();
         document.put("corpusVersion", corpus.version());
+        document.put("promptTemplate", corpus.promptTemplate());
         document.put("model", model);
         document.put("baseUrl", baseUrl);
+        document.put("generatedAt", Instant.now().toString());
+        document.put("cases", results.size());
+        document.put("passed", passed);
+        document.put("groundingViolations", groundingViolations);
         document.put("results", results);
         MAPPER.writerWithDefaultPrettyPrinter().writeValue(report.toFile(), document);
+        System.out.printf("Live evaluation: %d/%d cases passed, %d grounding violation(s)%n",
+                passed, results.size(), groundingViolations);
         System.out.println("Live evaluation written to " + report.toAbsolutePath());
 
         assertFalse(results.isEmpty(), "the corpus must contain cases");
@@ -93,11 +120,19 @@ class LiveModelEvaluationTest {
         }
     }
 
+    private static List<InvestigationPromptInputs.Excerpt> excerpts(GoldenSet.GoldenCase goldenCase) {
+        return goldenCase.retrievedDocuments().stream()
+                .map(document -> new InvestigationPromptInputs.Excerpt(
+                        document.documentName(), "RUNBOOK", document.excerpt()))
+                .toList();
+    }
+
     private static String chat(HttpClient client, String baseUrl, String model, Duration timeout,
                                String systemPrompt, String userPrompt) throws Exception {
         Map<String, Object> request = new LinkedHashMap<>();
         request.put("model", model);
         request.put("stream", false);
+        request.put("format", "json");
         request.put("options", Map.of("temperature", 0.1));
         request.put("messages", List.of(
                 Map.of("role", "system", "content", systemPrompt),
@@ -124,48 +159,6 @@ class LiveModelEvaluationTest {
             assertNotNull(input, "the evaluation corpus is missing");
             return MAPPER.readValue(input, GoldenSet.Corpus.class);
         }
-    }
-
-    private static String factsBlock(ExceptionFacts facts) {
-        return """
-                exception id: %s
-                transaction reference: %s
-                match status: %s
-                expected amount: %s
-                settled amount: %s
-                recorded mismatch reason: %s
-                severity: %s
-                exception status: %s
-                """.formatted(
-                facts.id(),
-                text(facts.transactionReference()),
-                text(facts.matchStatus()),
-                money(facts.expectedAmount()),
-                money(facts.actualAmount()),
-                text(facts.mismatchReason()),
-                text(facts.severity()),
-                text(facts.status()));
-    }
-
-    private static String contextBlock(List<GoldenSet.RetrievedDocument> documents) {
-        if (documents.isEmpty()) {
-            return "(no documentation was retrieved)";
-        }
-        StringBuilder block = new StringBuilder();
-        for (int index = 0; index < documents.size(); index++) {
-            GoldenSet.RetrievedDocument document = documents.get(index);
-            block.append('[').append(index + 1).append("] ").append(document.documentName())
-                    .append(" (RUNBOOK)\n").append(document.excerpt()).append('\n');
-        }
-        return block.toString().strip();
-    }
-
-    private static String money(BigDecimal amount) {
-        return amount == null ? "unknown" : amount.toPlainString();
-    }
-
-    private static String text(String value) {
-        return value == null || value.isBlank() ? "unknown" : value;
     }
 
     private static String environment(String name, String fallback) {
