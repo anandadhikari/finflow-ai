@@ -701,8 +701,10 @@ kept in step with the code rather than being an aspiration.
 
 ## Future Development Milestones
 
-> Status: **Milestones 16 and 17 are complete; Milestone 18 is complete except live-model answer quality;
-> Milestone 19 implementation is complete, with cluster and trace verification external.** All
+> Status: **Milestones 16 and 17 are complete; Milestone 18 is complete except live-model answer quality, which
+> stays unmeasured; Milestone 19 implementation is complete, with cluster and trace verification external.** A
+> live prompt-v3 run recorded 4/10 content-rubric cases and 0 grounding violations, and it is reported as a
+> rubric and grounding result, not as accuracy. All
 > fifteen original milestones (see `AGENTS.md` §15) are complete and CI is green. The milestones below are the
 > follow-up work, ordered by dependency and value. Tick an item in `AGENTS.md` only after its completion
 > criteria are met and verified (rule: no partial ticks).
@@ -822,7 +824,8 @@ architecture diagram matches reality. Builds on Milestone 16 routing where helpf
 ### Milestone 18 — Contract and quality hardening (Tier 2b)
 
 **Status:** Complete except live-model answer quality (contract tests, investigation dedupe, role-filtered
-retrieval and the evaluation harness are done; a live model run is a recording run, not a CI gate)
+retrieval and the evaluation harness are done; a live model run is a recording run, not a CI gate and not an
+accuracy measure)
 
 **Completed so far:**
 - Event contract schema tests: one checked-in `DomainEvent` fixture per published event type under
@@ -835,17 +838,24 @@ retrieval and the evaluation harness are done; a live model run is a recording r
 - Role-filtered retrieval: `knowledge_document_roles` (Flyway `V3`) restricts a document to `OPERATOR`, `ADMIN`
   or both (default both); upload accepts `roles`, every search and investigation retrieval joins the role, and
   a test proves an operator cannot retrieve an admin-only document. ADR 0019.
-- Evaluation harness: `src/test/resources/evaluation/golden-set.json` is a versioned corpus (10 cases) that
-  names the prompt template and target model. `InvestigationEvaluationTest` runs the real parser and
-  `AnswerEvaluator` over it and gates CI on the answer contract, required facts/actions, forbidden text and
-  grounding of every amount, reference and status. Measured on 2026-12-12: `10/10 rubric cases passed
-  (7 accepted, 3 fallback, 3 expected grounding violations)`. ADR 0025, `docs/evaluation/README.md`.
+- Evaluation harness: `src/test/resources/evaluation/golden-set.json` is a versioned corpus (10 cases, version
+  `2026-12-12.2`, prompt `investigation-v3.st`) that names the prompt template and target model.
+  `InvestigationEvaluationTest` runs the real parser and `AnswerEvaluator` over it and gates CI on the answer
+  contract, required facts/actions, forbidden text and grounding of every amount, reference and status. Measured
+  on 2026-12-13: `10/10 rubric cases passed (7 accepted, 3 fallback, 3 expected grounding violations)`.
+  `OllamaAnswerGeneratorTest` checks the real Spring AI request on a local JDK `HttpServer` (`format=json`,
+  `stream=false`, model `llama3.2`, both messages), and `InvestigationPromptInputs` builds the facts and context
+  blocks for production and for the live test from one code path. `AnswerEvaluator.evaluateContent` adds a
+  rubric-only content score that does not look at the parser outcome. ADR 0025, `docs/evaluation/README.md`.
 
 **Remaining:**
 
 - Live-model answer quality is not measured. `LiveModelEvaluationTest` runs only with `FINFLOW_EVAL_LIVE=true`
-  against a local Ollama, writes `target/ai-eval/report.json`, and does not gate CI. The corpus result is not an
-  accuracy score, and no accuracy number is claimed.
+  against a local Ollama, writes `target/ai-eval/report.json`, and does not gate CI. One live run with prompt v3
+  was recorded on 2026-12-13 in `docs/evaluation/reports/2026-12-12-llama3.2-prompt-v3.json`: 4/10 content-rubric
+  cases passed, 0 grounding violations, 58.6 s for the model calls on one host. Most answers left out the
+  reference and the two amounts, so the v3 completeness rule did not take effect in that run. The exact-phrase
+  rubric is a completeness proxy, not an accuracy measure, and no accuracy number is claimed.
 
 **Description:** Make schema and behaviour evolution safe and measurable: consumer-driven contracts, an AI
 quality harness, and security hardening of retrieval. Independent of Milestones 16–17.
@@ -913,7 +923,21 @@ Milestones 16–18 are solid. Items are independent and can be taken one at a ti
 
 ### Suggested next slice
 
-The evaluation harness now exists and runs in CI over a versioned corpus (ADR 0025); live-model answer quality
-still needs a local Ollama run that a person inspects, so no accuracy number is reported. Milestone 19
-implementation and the backlog pass (ADR 0024) are done; the only leftovers are external: an inspected
-end-to-end collector trace, broker-drop chaos, and a live canary exercise (no cluster in this environment).
+The evaluation harness now exists and runs in CI over a versioned corpus (ADR 0025); one live prompt-v3 run was
+recorded, but live-model answer quality still needs inspection and a better prompt, so no accuracy number is
+reported. Milestone 19 implementation and the backlog pass (ADR 0024) are done; the only leftovers are external:
+an inspected end-to-end collector trace, broker-drop chaos, a live canary exercise, and an AI latency measurement,
+with no cluster and no measurement run in this environment.
+
+### Known blockers (checked 2026-12-13)
+
+| Item | State | Reason |
+|---|---|---|
+| End-to-end Compose trace (producer → broker → consumer, inspected in the collector) | Open | The trace was not captured and inspected in this pass. |
+| Broker-drop / chaos test | Open | Needs a running cluster. The `minikube` binary is not installed on this machine. |
+| Live canary exercise | Open | The canary manifests are parsed, not applied, because no cluster is available. |
+| AI latency measurement | Open | No fixed-model load run has been made, so no latency number is claimed. |
+
+An earlier note said these checks were blocked by only about 1.4 GB of free space on `C:`. That is no longer
+true: `C:` had about 160 GB free on 2026-12-13. Free space is not the current blocker; the missing cluster and
+the missing measurement run are.

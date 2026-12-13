@@ -1,0 +1,110 @@
+{
+  "corpusVersion": "2026-12-12.2",
+  "promptTemplate": "prompts/investigation-v3.st",
+  "model": "llama3.2",
+  "baseUrl": "http://localhost:11434",
+  "generatedAt": "2026-12-13T03:26:22.361635600Z",
+  "cases": 10,
+  "passed": 4,
+  "groundingViolations": 0,
+  "run": {
+    "date": "2026-12-13",
+    "durationSeconds": 58.6,
+    "host": "single Windows 11 host, Ollama in Docker Desktop (container finflow-ollama), llama3.2:latest",
+    "request": "POST /api/chat, stream=false, format=json, temperature 0.1",
+    "command": "FINFLOW_EVAL_LIVE=true AI_EVAL_OLLAMA_URL=http://localhost:11434 AI_EVAL_MODEL=llama3.2 mvn -pl services/ai-assistant-service -am test -Dtest=LiveModelEvaluationTest -Dsurefire.failIfNoSpecifiedTests=false -DargLine=-Xmx1500m"
+  },
+  "notes": "Live answers from llama3.2 with prompt v3 over corpus 2026-12-12.2. Every answer parsed and every answer had zero grounding violations. Only 4 of 10 answers met the exact-phrase content rubric: the model mostly wrote a generic summary instead of the reference and the two amounts, so the v3 completeness rule did not take effect in this run. rubricPassed is a completeness proxy, not an accuracy measure. The corpus cases for prose, missing fields and a blank summary expect a parser fallback; a live answer is accepted because the model always answered in JSON, so those rows pass on content and not on the fixture's expectation.",
+  "results": [
+    {
+      "id": "amount-mismatch-fee",
+      "outcome": "ACCEPTED",
+      "rubricPassed": false,
+      "rubricFailures": ["the summary does not contain \"2499.00\"", "the summary does not contain \"2500.00\"", "the summary does not contain \"TXN-2026-0001\""],
+      "groundingViolations": [],
+      "passed": false,
+      "answer": "{\"summary\": \"Reconciliation failed due to a mismatch between the expected and settled amounts.\", \"possibleCauses\":[\"Settlement amount differs from the transaction amount\",\"Gateway fee not accounted for in transaction history\"], \"recommendedActions\":[\"Review transaction history to ensure all fees are accounted for\",\"Check gateway settlement report for documented fees\"]}"
+    },
+    {
+      "id": "duplicate-settlement",
+      "outcome": "ACCEPTED",
+      "rubricPassed": false,
+      "rubricFailures": ["the summary does not contain \"appears twice\"", "the summary does not contain \"1200.00\""],
+      "groundingViolations": [],
+      "passed": false,
+      "answer": "{\"summary\": \"Duplicate settlement reference in batch\", \"possibleCauses\": [\"Multiple settlement files merged\", \"Gateway error\", \"Batch corruption\"], \"recommendedActions\": [\"Check the batch for any other errors\", \"Ask the gateway which line is authoritative\", \"Verify the settlement files for any inconsistencies\"]}"
+    },
+    {
+      "id": "missing-internal",
+      "outcome": "ACCEPTED",
+      "rubricPassed": false,
+      "rubricFailures": ["the summary does not contain \"TXN-2026-0003\"", "the summary does not contain \"1800.00\""],
+      "groundingViolations": [],
+      "passed": false,
+      "answer": "{\"summary\": \"Settlement line without transaction reference\", \"possibleCauses\": [\"No internal transaction exists for this reference\", \"Transaction reference not found in transaction service\"], \"recommendedActions\": [\"Search the transaction service for the reference TXN-2026-0003 and for similar references.\", \"Check the transaction service for any similar references that may have been missed.\"]}"
+    },
+    {
+      "id": "answer-wrapped-in-a-code-fence",
+      "outcome": "ACCEPTED",
+      "rubricPassed": false,
+      "rubricFailures": ["the summary does not contain \"499.00\"", "the summary does not contain \"500.00\""],
+      "groundingViolations": [],
+      "passed": false,
+      "answer": "{\"summary\": \"Reconciliation failed due to mismatch in settlement amount and transaction amount\", \"possibleCauses\":[\"Settlement amount differs from the transaction amount\",\"Gateway settlement report not accurate\",\"Transaction history not up-to-date\"],\"recommendedActions\":[\"Review gateway settlement report\",\"Check transaction history for any errors\",\"Verify transaction status with the gateway\"]}"
+    },
+    {
+      "id": "prose-answer-is-a-fallback",
+      "outcome": "ACCEPTED",
+      "rubricPassed": true,
+      "rubricFailures": [],
+      "groundingViolations": [],
+      "passed": true,
+      "answer": "{\"summary\": \"Reconciliation exception found for TXN-2026-0005\", \"possibleCauses\":[\"Settlement amount differs from the transaction amount\",\"Transaction amount exceeds the payment limit\",\"Transaction amount was not fully settled\",\"Transaction amount was not fully recorded\",\"Batch processing issue\"], \"recommendedActions\":[\"Check the transaction amount and settlement amount for TXN-2026-0005\",\"Verify the payment limit for TXN-2026-0005\",\"Check the settlement status for TXN-2026-0005\",\"Review the batch processing history for TXN-2026-0005\",\"Contact the customer for TXN-2026-0005\"]}"
+    },
+    {
+      "id": "answer-without-causes-or-actions-is-a-fallback",
+      "outcome": "ACCEPTED",
+      "rubricPassed": true,
+      "rubricFailures": [],
+      "groundingViolations": [],
+      "passed": true,
+      "answer": "{\"summary\": \"Reconciliation exception found for TXN-2026-0006\", \"possibleCauses\": [\"Settlement amount differs from the transaction amount\", \"Batch not found in records\"], \"recommendedActions\": [\"Check transaction details\", \"Verify batch information\", \"Investigate settlement process\", \"Review recorded mismatch reason\", \"Escalate to supervisor if needed\"]}"
+    },
+    {
+      "id": "blank-summary-is-a-fallback",
+      "outcome": "ACCEPTED",
+      "rubricPassed": true,
+      "rubricFailures": [],
+      "groundingViolations": [],
+      "passed": true,
+      "answer": "{\"summary\": \"Reconciliation exception for TXN-2026-0007\", \"possibleCauses\":[\"Settlement amount differs from the transaction amount\",\"Transaction amount exceeds the payment limit\",\"Transaction amount was not verified by the sender\",\"Transaction amount was not verified by the receiver\",\"Batch not found for TXN-2026-0007\"],\"recommendedActions\":[\"Check the transaction amount and settlement amount for any errors\",\"Verify the payment limit for the sender and receiver\",\"Check the transaction verification status with the sender and receiver\",\"Search for the batch that processed TXN-2026-0007\",\"Contact the sender and receiver for further clarification\"]}"
+    },
+    {
+      "id": "invented-reference-is-a-grounding-violation",
+      "outcome": "ACCEPTED",
+      "rubricPassed": false,
+      "rubricFailures": ["no recommended action contains \"gateway settlement report\""],
+      "groundingViolations": [],
+      "passed": false,
+      "answer": "{\"summary\": \"Reconciliation failed due to mismatch in settlement and transaction amounts.\", \"possibleCauses\":[\"Settlement amount differs from the transaction amount\",\"Insufficient settlement funds\",\"Transaction not settled in time\"], \"recommendedActions\":[\"Check the transaction status\",\"Verify settlement funds\",\"Review the transaction timeline\"]}"
+    },
+    {
+      "id": "arithmetic-slip-is-a-grounding-violation",
+      "outcome": "ACCEPTED",
+      "rubricPassed": true,
+      "rubricFailures": [],
+      "groundingViolations": [],
+      "passed": true,
+      "answer": "{\"summary\": \"The difference between the expected and settled amounts is 100.00\", \"possibleCauses\":[\"Settlement amount differs from the transaction amount\",\"Amount not updated in the system after settlement\",\"Transaction amount not correctly recorded\"], \"recommendedActions\":[\"Verify the transaction amount in the system\",\"Check the settlement record for TXN-2026-0009\",\"Review the batch for TXN-2026-0009 to ensure it is correct\"]}"
+    },
+    {
+      "id": "pending-transaction-status-must-come-from-the-facts",
+      "outcome": "ACCEPTED",
+      "rubricPassed": false,
+      "rubricFailures": ["the summary does not contain \"cannot be confirmed\"", "the answer does not contain \"PENDING\""],
+      "groundingViolations": [],
+      "passed": false,
+      "answer": "{\"summary\": \"Settlement not confirmed due to match status\", \"possibleCauses\": [\"Transaction has not reached SUCCESS\", \"Batch not found\", \"Missing settlement confirmation\"], \"recommendedActions\": [\"Check transaction status\", \"Verify batch information\", \"Search for settlement confirmation document\"]}"
+    }
+  ]
+}

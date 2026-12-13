@@ -48,3 +48,30 @@ Split the item:
   needs a new corpus version, which records what was evaluated.
 - The live test does not assert answer wording, so it can pass with a poor answer. That is deliberate: a gating
   assertion on a non-deterministic model would make the build flaky and would tempt a fabricated threshold.
+
+## Revision 2026-12-13 — content rubric, shared prompt inputs and a live v3 run
+
+The harness was extended in three places:
+
+1. **A content rubric beside the contract.** `AnswerEvaluator.evaluateContent(case, answerText, parser)` scores
+   the answer text against the corpus rubric (required summary facts, required text, required actions, forbidden
+   text) and returns the pass flag with the failed items. It does not check the parser outcome, so a live answer is
+   scored on its content and its grounding separately from whether the pipeline would accept it.
+2. **One prompt builder for production and evaluation.** `InvestigationPromptInputs` renders the facts block and
+   the context block for both `InvestigationService` and `LiveModelEvaluationTest`. Before this change the live
+   helper had its own copy and left out the `batch` and `raised at` fact lines, so the evaluated prompt was not the
+   prompt production sends. That gap is closed.
+3. **Prompt v3 and corpus version `2026-12-12.2`.** `prompts/investigation-v3.st` adds a completeness rule: state
+   the reference, state both amounts, and do not claim that a settlement is confirmed. The wire test
+   `OllamaAnswerGeneratorTest` starts a JDK `HttpServer` and checks the real Spring AI request: `format=json`,
+   `stream=false`, model `llama3.2`, system and user messages.
+
+The first recorded live run under v3 is `docs/evaluation/reports/2026-12-12-llama3.2-prompt-v3.json`: 10 cases,
+4 content-rubric passes, 0 grounding violations, 58.6 seconds for the model calls on one host. The completeness
+rule did not take effect in that run; most summaries omitted the reference and the amounts.
+
+**Limit, recorded on purpose:** the exact-phrase rubric is a completeness proxy, not an accuracy measure. It
+rewards an answer that states the required facts and avoids forbidden text; it cannot tell whether the explanation
+is correct or useful. The live run therefore records a rubric result and a grounding result, and makes no accuracy
+claim. A live answer must have zero grounding violations; the fixture's expected violation count does not apply to
+a live answer.

@@ -13,56 +13,101 @@ the corpus version, the prompt template it targets and the chat model. Each case
 - one model answer,
 - a rubric.
 
-`AnswerEvaluator` scores each case on two levels:
+`AnswerEvaluator` scores each case on three levels:
 
 | Check | Meaning |
 |---|---|
 | Contract | The real `InvestigationAnswerParser` must accept or reject the answer exactly as the corpus expects. A well-formed JSON answer is accepted even inside a code fence; prose, a missing cause/action list or a blank summary must fall back. |
-| Rubric | The summary must contain the required facts, a recommended action must contain the required step, and forbidden text must be absent. |
+| Content rubric | The summary must contain the required facts, a recommended action must contain the required step, and forbidden text must be absent. `evaluateContent` reports this on any answer text without looking at the parser outcome, so a live answer is scored on its content. |
 | Grounding | Every amount, `TXN-…` reference and known status word in an accepted answer must exist in the facts or the retrieved context. The only derived number allowed is the absolute difference between the expected and the settled amount. |
 
 The grounding check supports AGENTS.md rule 1: the model may explain the facts, but it may not introduce a
 number, a reference or a state that Java did not supply. Two corpus cases deliberately break this rule (an
 invented reference and an arithmetic slip) and the rubric requires the guard to catch them.
 
-## Run it
+The content rubric is a completeness proxy, not an accuracy measure. It asks "does the answer state the
+reference and the amounts and avoid forbidden text", not "is this answer correct". An answer can fail it with
+correct wording in a different format, and an answer can pass it while still being a poor explanation.
+
+## The prompt versions
+
+| Prompt | Corpus | What changed | Recorded result |
+|---|---|---|---|
+| `investigation-v1.st` | `2026-12-12` | First template: facts, excerpts, JSON contract, no completeness rule. | No report in this repository. The run is not repeated here, so it has no number. |
+| v2 | — | Added the batch and raised-at facts lines to the prompt. | Not in this repository. Only the files that survived the rewrite are listed; a v2 template and report are not present, so nothing is claimed for that run. |
+| `investigation-v3.st` | `2026-12-12.2` | Adds the completeness rule: state the reference, state both amounts, do not claim that a settlement is confirmed. | `reports/2026-12-12-llama3.2-prompt-v3.json` — 4/10 rubric cases passed, 0 grounding violations. |
+
+The production prompt and the live evaluation prompt are built by the same class,
+`InvestigationPromptInputs`. Before that class existed the live helper had its own formatting and left out the
+`batch` and `raised at` fact lines, so the model was evaluated on a prompt that production never sent. The live
+helper now calls the same methods as `InvestigationService`.
+
+## Run the offline harness
 
 ```bash
 mvn -pl services/ai-assistant-service -am test \
   -Dtest=InvestigationEvaluationTest -Dsurefire.failIfNoSpecifiedTests=false
 ```
 
-Measured on 2026-12-12 with corpus version `2026-12-12`:
+Measured on 2026-12-13 with corpus version `2026-12-12.2`:
 
 ```
-AI evaluation corpus 2026-12-12: 10/10 cases passed (7 accepted, 3 fallback, 3 grounding violation(s), all expected by the corpus)
+AI evaluation corpus 2026-12-12.2: 10/10 cases passed (7 accepted, 3 fallback, 3 grounding violation(s), all expected by the corpus)
 ```
 
 That is a result of the harness, not an accuracy score. The answers in the corpus are constructed fixtures that
 cover the answer shapes and failure modes the pipeline must handle. They are not a recording of model output, so
-this run proves the contract and the guard, not the quality of a live model. Do not quote it as model accuracy.
+this run proves the contract, the rubric and the guard, not the quality of a live model. Do not quote it as model
+accuracy.
 
-## Live model run
+## Run against a live model
 
 To collect real answers from a local Ollama, run the same corpus with the live mode turned on:
 
 ```bash
+docker compose --profile ai up -d ollama
+
 FINFLOW_EVAL_LIVE=true \
 AI_EVAL_OLLAMA_URL=http://localhost:11434 \
 AI_EVAL_MODEL=llama3.2 \
-mvn -pl services/ai-assistant-service test -Dtest=LiveModelEvaluationTest
+mvn -pl services/ai-assistant-service test -Dtest=LiveModelEvaluationTest \
+  -Dsurefire.failIfNoSpecifiedTests=false -DargLine=-Xmx1500m
 ```
 
-The run sends the real prompt template (`prompts/investigation-v1.st`) with each case's facts and excerpts to
-`POST /api/chat`, then applies the parser and the grounding check. It writes every answer and its violations to
+The run sends the real prompt template (`prompts/investigation-v3.st`) with each case's facts and excerpts to
+`POST /api/chat` with `stream=false`, `format=json` and temperature 0.1. It applies the parser, the content rubric
+and the grounding check, and writes every answer and check to
 `services/ai-assistant-service/target/ai-eval/report.json`.
 
-The live test asserts only that the model answered; it does not gate the build on answer wording or on the
-parser accepting it, because a live answer varies between runs. Inspect the report, promote the answers you accept
-into the corpus with a new corpus version, and keep the report as evidence with the model name and date. No
-accuracy percentage exists until such a run is inspected and recorded.
+The live test asserts only that the model answered; it does not gate the build on answer wording, because a live
+answer varies between runs. A case in the report is `passed` only when the answer parsed, the content rubric
+passed, and it had zero grounding violations. The fixture's expected violation count does not apply to a live
+answer: a live answer must have zero violations. Inspect the report, promote the answers you accept into the
+corpus with a new corpus version, and keep the report as evidence with the model name and date.
 
-The live test is skipped unless `FINFLOW_EVAL_LIVE=true`, so CI never needs a model server.
+### The prompt-v3 run
+
+`reports/2026-12-12-llama3.2-prompt-v3.json` is one live run on 2026-12-13: llama3.2 through Ollama in Docker on
+one host, 10 cases, 58.6 seconds for the model calls. Every answer parsed and every answer had zero grounding
+violations, which is the result the anti-hallucination guard is meant to produce. Only 4 of 10 answers met the
+content rubric. The model mostly wrote a generic summary and left out the transaction reference and the two
+amounts, so the v3 completeness rule did not take effect in this run. That is a recorded finding, not an accuracy
+percentage.
+
+## What stays open
+
+These items are still open, and these were the reasons checked on 2026-12-13:
+
+| Item | State | Reason |
+|---|---|---|
+| End-to-end Compose trace (producer → broker → consumer, inspected in the collector) | Open | No cluster is needed for Compose, but the run requires the full stack and an inspected trace; it was not done in this pass. |
+| Broker-drop / chaos test | Open | Needs a running cluster. The `minikube` binary is not installed on this machine. |
+| Live canary exercise | Open | Same: the canary manifests are parsed but not applied, because no cluster is available. |
+| AI latency measurement | Open | No latency run has been made with a fixed model and a load tool; the numbers would be unmeasured, so none are claimed. |
+
+A previous note said the checks were blocked by only about 1.4 GB of free space on `C:`. That is no longer true:
+`C:` had about 160 GB free on 2026-12-13. Free space is not the current blocker. The blockers above are the
+missing cluster and the missing measurement run.
 
 ## Changing the corpus
 

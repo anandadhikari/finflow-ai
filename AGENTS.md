@@ -588,15 +588,19 @@ external check: an inspected end-to-end producer → consumer trace. Reconciliat
 and pod-kill recovery are verified; the other services still need a rebuild/redeploy to pick up the Hikari cap.
 Tier 2a (Milestone 17) is complete: saga compensation/refund, outbox terminal state, `reconciliation-events`
 publication, the notification service, idempotency-key TTL cleanup and the audited projection rebuild are all
-implemented and tested. Milestone 18 is complete except live-model answer quality: contract schema tests, investigation dedupe,
-role-filtered retrieval and the evaluation harness are done. The harness gates CI on the parser contract and
-grounding over a versioned corpus; a live model run records answers but is not a CI gate (ADR 0025).
+implemented and tested. Milestone 18 is complete except live-model answer quality, which stays unmeasured: contract
+schema tests, investigation dedupe, role-filtered retrieval and the evaluation harness are done. The harness gates
+CI on the parser contract and grounding over a versioned corpus; a live run with prompt v3 recorded 4/10
+content-rubric cases and 0 grounding violations, and the rubric is a completeness proxy, not an accuracy score
+(ADR 0025).
 Milestone 19 implementation is complete except deliberate scope decisions and external verification: PDF
 ingestion (PDFBox, ADR 0020), exception assignment/`IGNORED` (ADR 0021), the remaining consumer DLT replay
 endpoints (ADR 0022) and the implementation backlog (ADR 0024) are implemented and tested. Refresh revocation and
 RS256 or an external IdP are deliberate scope decisions (ADR 0023); chaos/canary exercise and the inspected
-trace remain external._
-**Last updated:** _2026-12-08 — Milestone 17: the reconciliation service publishes `ReconciliationExceptionOpened`
+trace remain external.
+**Last updated:** _2026-12-13 — live AI evaluation with prompt v3 (see the entry below)._
+
+**2026-12-08 — Milestone 17:** the reconciliation service publishes `ReconciliationExceptionOpened`
 through its own outbox (Flyway `V3`), and the new `notification-service` consumes it in group
 `notification-service`, stores one notification per event in `finflow_notification`, delivers through a simulated
 sender with bounded retries and exposes read-only history. Compose, gateway, Prometheus and Kubernetes wiring is
@@ -609,7 +613,7 @@ The internal-transaction projection can now be rebuilt on demand through `POST /
 projection and dedupe tables are cleared in one transaction and `transaction-events` is replayed from the
 beginning with a temporary consumer group. A Testcontainers test covers the audit, the ADMIN check and replay
 convergence, the gateway routes the projection path ahead of the generic admin path, and ADR 0016 records the
-decision._
+decision.
 **2026-12-09 — Milestone 18 (partial):** event contracts are guarded by checked-in wire fixtures (ADR 0017); an
 identical investigation is reused for `AI_CACHE_TTL` (default 10 minutes) with the retrieval role in the key
 (ADR 0018); retrieval is filtered by the caller's role through `knowledge_document_roles` (ADR 0019). The
@@ -643,6 +647,19 @@ runs the real parser and `AnswerEvaluator` over it: answer shape, required facts
 grounding of every amount, reference and status against the facts and retrieved context. It runs in CI without a
 model server. `LiveModelEvaluationTest` is enabled only by `FINFLOW_EVAL_LIVE=true`, calls Ollama and writes
 answers to `target/ai-eval/report.json`; live-model accuracy remains unmeasured and is not claimed.
+
+**2026-12-13 — Evaluation rubric, shared prompt inputs and prompt v3:** `OllamaAnswerGeneratorTest` starts a JDK
+`HttpServer` and asserts the real Spring AI request on the wire (`format=json`, `stream=false`, model `llama3.2`,
+system and user messages). `InvestigationPromptInputs` now renders the facts and context blocks for both
+`InvestigationService` and the live test, which closes the gap where the live helper left out the `batch` and
+`raised at` lines. `AnswerEvaluator.evaluateContent` scores the corpus rubric without checking the parser outcome.
+`prompts/investigation-v3.st` adds the completeness rule (state the reference, state the amounts, do not claim a
+settlement is confirmed), and corpus `2026-12-12.2` targets it. The live v3 run on one host
+(`docs/evaluation/reports/2026-12-12-llama3.2-prompt-v3.json`) recorded 4/10 content-rubric passes and 0 grounding
+violations in 58.6 s; the completeness rule did not take effect in that run. The exact-phrase rubric is a
+completeness proxy, not an accuracy measure. The open external items, the checked reasons and the rechecked free
+space (about 160 GB on `C:` on 2026-12-13, so disk space is no longer the blocker) are recorded in
+`docs/evaluation/README.md`.
 
 ### Decision log
 _Record key decisions here and as ADRs in `docs/decisions/`._
@@ -679,6 +696,7 @@ _Record key decisions here and as ADRs in `docs/decisions/`._
 | 2026-12-09 | Backlog completion: per-service audited outbox requeue; cancel from `PROCESSING` and a `SUCCESS` refund endpoint; notification receipt outbox and real webhook/Spring Mail adapters; `SettlementBatchCompleted`; deterministic aggregate AI questions; RFC 4180 CSV quoting and header reordering; `docs/database/`; graceful shutdown. | These were the remaining open implementation gaps. Each change keeps state changes deterministic, writes events through an outbox, and makes administrative actions attributable. Conditional pooler/multi-tenancy work remains out of scope. See ADR 0024. |
 | 2026-12-12 | A `RESOLVED` or `IGNORED` exception can be reopened to `OPEN` through `PATCH /api/v1/reconciliation/exceptions/{id}/reopen` with a required `reason`. The action clears `resolutionNotes`, `resolvedBy` and `resolvedAt` on the row and writes `reconciliation_exception_reopen_audit` (Flyway `V7`) with the previous status, reason, operator and time. | A wrong resolution previously needed a database edit or a new exception, which breaks the audit story. Clearing the row alone would erase who closed it and why, so the transition is recorded separately; requiring a state check plus `@Version` keeps a reopen race with a close visible as `409`. See ADR 0026. |
 | 2026-12-12 | AI evaluation is split in two: a versioned corpus plus a deterministic parser/grounding rubric gates CI, and a live Ollama run is an opt-in recording run that writes `target/ai-eval/report.json`. The corpus result is reported as rubric cases passed, never as model accuracy. | Hosted CI has no model server, and rule 9 forbids an unmeasured accuracy claim. The parser contract and the no-invented-facts guard are deterministic and worth gating; answer quality needs a fixed model and human inspection, so it stays a documented external run. See ADR 0025. |
+| 2026-12-13 | The live evaluation builds its prompt with `InvestigationPromptInputs`, the same class production uses, and scores answers with a rubric-only `evaluateContent` beside the grounding check. Prompt v3 adds a completeness rule; corpus `2026-12-12.2` targets it. The first v3 live run recorded 4/10 rubric passes and 0 grounding violations. | The live helper had its own formatting and omitted the `batch` and `raised at` facts, so earlier runs evaluated a prompt production never sent. A rubric-only check separates content completeness from parser acceptance and from grounding. The rubric is a completeness proxy, not an accuracy measure, so the run's numbers are reported as rubric and grounding results only. See ADR 0025 revision. |
 
 ---
 
