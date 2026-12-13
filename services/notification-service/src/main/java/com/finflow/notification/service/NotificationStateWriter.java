@@ -1,6 +1,5 @@
 package com.finflow.notification.service;
 
-import com.finflow.notification.entity.NotificationEntity;
 import com.finflow.notification.event.NotificationEventPublisher;
 import com.finflow.notification.repository.NotificationRepository;
 import org.springframework.stereotype.Service;

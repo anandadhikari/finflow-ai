@@ -1,7 +1,5 @@
 package com.finflow.payment.dto;
 
-import java.util.UUID;
-
 /**
  * Summary of an authorized DLT replay action.
  */

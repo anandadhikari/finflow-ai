@@ -9,7 +9,6 @@ import com.finflow.common.events.TraceContext;
 import com.finflow.common.events.TransactionCreatedPayload;
 import com.finflow.payment.entity.PaymentEntity;
 import com.finflow.payment.entity.PaymentStatus;
-import com.finflow.payment.outbox.OutboxEventEntity;
 import com.finflow.payment.outbox.OutboxEventRepository;
 import com.finflow.payment.outbox.OutboxStatus;
 import com.finflow.payment.repository.PaymentRepository;

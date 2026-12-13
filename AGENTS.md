@@ -678,6 +678,25 @@ separate; carrying the trace context in the outbox row is recorded as an open im
 now repeats the token → create → settle check and passed against the running stack. See
 `docs/observability/end-to-end-trace-2026-12-13.md`.
 
+**2026-12-13 — Reachable answers, trace continuity, stuck detection, retention and a CI gate:** `AnswerFactChecker`
+now also rejects a summary that states a money value which is neither recorded amount nor their difference, and
+`AnswerFactCheckerTest` covers the wrong amount, the allowed difference and a thousands separator. Corpus
+`2026-12-12.6` adds `summaryAnyOf` (accepted alternatives per summary requirement, so "appears twice" / "more than
+once" / "duplicate" all pass) and two regression cases that are recorded llama3.2 answers; the offline harness
+passes 12/12. `TraceProvider` stores the request trace in the outbox row instead of a random one, and
+`OutboxBatchPublisher` publishes as a child of that stored trace, so the request trace continues into Kafka.
+`TransactionHealthMonitor` reports `PROCESSING` rows older than `PT5M` (log WARN plus
+`finflow.transaction.stuck`; it never changes state), `SettlementMetrics` records
+`finflow.transaction.settlement{status}` from created to terminal, and `OutboxRetentionJob` deletes `PUBLISHED`
+rows older than `P7D`. Query plans for five real queries were measured against seeded data and recorded in
+`docs/database/query-plans-2026-12-13.md`. A Checkstyle import-hygiene gate (`config/checkstyle/checkstyle.xml`,
+bound to `validate`) now makes `mvn verify` and CI fail on a star, duplicate or unused import; it found and fixed
+nine unused imports. See ADR 0027. One live run over corpus `2026-12-12.6` passed 10/12 with 0 grounding violations
+and 0 rejected answers (`docs/evaluation/reports/2026-12-13-llama3.2-prompt-v3-corpus-6.json`). The same run
+recorded the first model latency: 12 `/api/chat` calls, 89.4 s total, 4.1 s minimum, 7.4 s median, 14.7 s maximum.
+That is model-call time; the investigation endpoint latency is still unmeasured. The consumer broker-drop test was
+not written.
+
 ### Decision log
 _Record key decisions here and as ADRs in `docs/decisions/`._
 
