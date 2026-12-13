@@ -35,7 +35,7 @@ correct wording in a different format, and an answer can pass it while still bei
 |---|---|---|---|
 | `investigation-v1.st` | `2026-12-12` | First template: facts, excerpts, JSON contract, no completeness rule. | No report in this repository. The run is not repeated here, so it has no number. |
 | v2 | — | Added the batch and raised-at facts lines to the prompt. | Not in this repository. Only the files that survived the rewrite are listed; a v2 template and report are not present, so nothing is claimed for that run. |
-| `investigation-v3.st` | `2026-12-12.4` | Adds the completeness rule (state the reference, state both amounts, do not claim that a settlement is confirmed), then field-level rules that require naming the reference and both amounts and copying the values exactly. | `reports/2026-12-12-llama3.2-prompt-v3.json` — two consecutive runs, each 8/10 rubric cases with 0 grounding violations. The first run on this prompt passed 4/10 because most summaries left out the reference and the amounts. |
+| `investigation-v3.st` | `2026-12-12.5` | Adds the completeness rule (state the reference, state both amounts, do not claim that a settlement is confirmed), then field-level rules that require naming the reference and both amounts and copying the values exactly. | `reports/2026-12-12-llama3.2-prompt-v3.json` — two consecutive runs, each 8/10 rubric cases with 0 grounding violations. The first run on this prompt passed 4/10 because most summaries left out the reference and the amounts. |
 
 The production prompt and the live evaluation prompt are built by the same class,
 `InvestigationPromptInputs`. Before that class existed the live helper had its own formatting and left out the
@@ -49,10 +49,10 @@ mvn -pl services/ai-assistant-service -am test \
   -Dtest=InvestigationEvaluationTest -Dsurefire.failIfNoSpecifiedTests=false
 ```
 
-Measured on 2026-12-13 with corpus version `2026-12-12.4`:
+Measured on 2026-12-13 with corpus version `2026-12-12.5`:
 
 ```
-AI evaluation corpus 2026-12-12.4: 10/10 cases passed (7 accepted, 3 fallback, 3 grounding violation(s), all expected by the corpus)
+AI evaluation corpus 2026-12-12.5: 10/10 cases passed (7 accepted, 3 fallback, 3 grounding violation(s), all expected by the corpus)
 ```
 
 That is a result of the harness, not an accuracy score. The answers in the corpus are constructed fixtures that
@@ -88,9 +88,8 @@ corpus with a new corpus version, and keep the report as evidence with the model
 ### The prompt-v3 run
 
 `reports/2026-12-12-llama3.2-prompt-v3.json` holds two consecutive live runs on 2026-12-13: llama3.2 through
-Ollama in Docker on one host, 10 cases each, 367.4 s and 366.2 s for the model calls. Both runs passed 8 of 10
-content-rubric cases with 0 grounding violations, every answer parsed, and every summary names the transaction
-reference and both amounts.
+Ollama in Docker on one host, 10 cases each. Both runs passed 8 of 10 content-rubric cases with 0 grounding
+violations, every answer parsed, and every summary names the transaction reference and both amounts.
 
 The first run of v3 passed only 4 of 10. The model wrote a generic summary and left out the transaction reference
 and the two amounts, so the completeness rule had no effect. The prompt was then tightened: the summary rules now
@@ -98,10 +97,15 @@ require the reference and both amounts, say to copy each value exactly as the fa
 separate rules for a duplicate reference and a pending status.
 
 The same two exact-phrase items miss in both runs: the duplicate summary does not contain "appears twice", and
-the pending summary does not contain "cannot be confirmed" or the PENDING status word. Both runs also contain one
-model-quality finding the rubric cannot catch: in the duplicate case the model wrote "The settled amount is not
-recorded" although the facts contain 1200.00. That is a false sentence with no number in it, so the grounding
-check does not flag it. This is a recorded result, not an accuracy percentage.
+the pending summary does not contain "cannot be confirmed".
+
+An earlier run wrote "The settled amount is not recorded" although the facts contain 1200.00. That false sentence
+has no number in it, so the grounding check did not flag it. Java now checks the summary against the facts in
+`AnswerFactChecker`: if the facts record an amount, a summary that calls that amount absent is discarded and the
+deterministic fallback is returned. The live test applies the same check and records `rejected` with the
+contradictions. Neither of the two recorded runs produced such an answer, so the guard was not exercised live; it
+is proven by `AnswerFactCheckerTest` and the integration test
+`fallsBackWhenTheModelSaysARecordedAmountIsNotRecorded`. This is a recorded result, not an accuracy percentage.
 
 ## What stays open
 

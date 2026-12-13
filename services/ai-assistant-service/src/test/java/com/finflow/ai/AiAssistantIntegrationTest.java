@@ -273,6 +273,23 @@ class AiAssistantIntegrationTest {
     }
 
     @Test
+    void fallsBackWhenTheModelSaysARecordedAmountIsNotRecorded() throws Exception {
+        UUID exceptionId = UUID.randomUUID();
+        FACTS.set(facts(exceptionId));
+        ANSWER.set(() -> """
+                {"summary":"TXN-ABCD1234 was recorded at 2500.00 and settled at 2499.00. The settled amount is not recorded.",
+                 "possibleCauses":["A gateway fee was deducted"],
+                 "recommendedActions":["Compare the gateway report with the transaction history"]}
+                """);
+
+        JsonNode response = investigate(exceptionId, "What happened here?", 201);
+
+        assertTrue(response.get("degraded").asBoolean(), "a contradiction with the facts must not reach the operator");
+        assertEquals("fallback", response.get("modelName").asText());
+        assertFalse(response.get("summary").asText().contains("not recorded"));
+    }
+
+    @Test
     void returnsNotFoundWhenTheExceptionDoesNotExist() throws Exception {
         investigate(UUID.randomUUID(), "Why?", 404);
     }

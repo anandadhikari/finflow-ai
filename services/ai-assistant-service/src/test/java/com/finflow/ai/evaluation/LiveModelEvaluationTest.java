@@ -2,9 +2,12 @@ package com.finflow.ai.evaluation;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.finflow.ai.investigation.AnswerFactChecker;
+import com.finflow.ai.investigation.FallbackPlaybook;
 import com.finflow.ai.investigation.InvestigationAnswerParser;
 import com.finflow.ai.investigation.InvestigationPromptInputs;
 import com.finflow.ai.investigation.InvestigationPrompts;
+import com.finflow.ai.investigation.ParsedAnswer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 
@@ -22,6 +25,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -66,8 +70,27 @@ class LiveModelEvaluationTest {
             String systemPrompt = prompts.systemPrompt(
                     InvestigationPromptInputs.factsBlock(goldenCase.facts()),
                     InvestigationPromptInputs.contextBlock(excerpts(goldenCase)));
-            String answer = chat(client, baseUrl, model, timeout, systemPrompt,
+            String modelAnswer = chat(client, baseUrl, model, timeout, systemPrompt,
                     prompts.userPrompt(goldenCase.question()));
+
+            // Java validates the answer against the facts, exactly as InvestigationService does. A contradictory
+            // answer is discarded and the deterministic fallback is what an operator would receive.
+            String answer = modelAnswer;
+            boolean rejected = false;
+            List<String> contradictions = List.of();
+            Optional<ParsedAnswer> parsed = parser.parse(modelAnswer);
+            if (parsed.isPresent()) {
+                AnswerFactChecker.Result check = AnswerFactChecker.check(goldenCase.facts(), parsed.get());
+                if (!check.consistent()) {
+                    rejected = true;
+                    contradictions = check.contradictions();
+                    ParsedAnswer fallback = new FallbackPlaybook().degraded(goldenCase.facts());
+                    answer = MAPPER.writeValueAsString(Map.of(
+                            "summary", fallback.summary(),
+                            "possibleCauses", fallback.possibleCauses(),
+                            "recommendedActions", fallback.recommendedActions()));
+                }
+            }
 
             GoldenSet.Expectation contractAndGroundingOnly = new GoldenSet.Expectation(
                     "ACCEPTED", List.of(), List.of(), List.of(), List.of(), 0);
@@ -78,7 +101,7 @@ class LiveModelEvaluationTest {
 
             boolean grounded = result.groundingViolations().isEmpty();
             boolean accepted = "ACCEPTED".equals(result.actualOutcome());
-            boolean casePassed = accepted && grounded && content.passed();
+            boolean casePassed = accepted && grounded && content.passed() && !rejected;
             if (casePassed) {
                 passed++;
             }
@@ -90,11 +113,14 @@ class LiveModelEvaluationTest {
             row.put("rubricPassed", content.passed());
             row.put("rubricFailures", content.failures());
             row.put("groundingViolations", result.groundingViolations());
+            row.put("rejected", rejected);
+            row.put("factContradictions", contradictions);
             row.put("passed", casePassed);
+            row.put("modelAnswer", modelAnswer);
             row.put("answer", answer);
             results.add(row);
-            System.out.printf("  %-52s %-8s rubric=%s grounded=%s failures=%s%n",
-                    result.id(), result.actualOutcome(), content.passed(), grounded, content.failures());
+            System.out.printf("  %-52s %-8s rubric=%s grounded=%s rejected=%s failures=%s%n",
+                    result.id(), result.actualOutcome(), content.passed(), grounded, rejected, content.failures());
         }
 
         Path report = Path.of("target", "ai-eval", "report.json");

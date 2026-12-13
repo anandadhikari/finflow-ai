@@ -134,7 +134,8 @@ public class InvestigationService {
                 () -> answerGenerator.generate(systemPrompt, prompts.userPrompt(request.question())),
                 properties.chatTimeout(),
                 "chat model")
-                .flatMap(parser::parse);
+                .flatMap(parser::parse)
+                .filter(answer -> agreesWithFacts(facts, answer));
 
         boolean degraded = generated.isEmpty();
         ParsedAnswer answer = generated.orElseGet(() -> playbook.degraded(facts));
@@ -189,6 +190,21 @@ public class InvestigationService {
             Thread.currentThread().interrupt();
             return Optional.empty();
         }
+    }
+
+    /**
+     * An answer that contradicts a recorded amount is discarded, not repaired: the deterministic fallback states the
+     * facts instead (rule 1). The same check runs in the live evaluation, so the report shows what an operator
+     * would actually receive.
+     */
+    private static boolean agreesWithFacts(ExceptionFacts facts, ParsedAnswer answer) {
+        AnswerFactChecker.Result result = AnswerFactChecker.check(facts, answer);
+        if (!result.consistent()) {
+            log.warn("Discarding a model answer for exception {} because it contradicts the facts: {}",
+                    facts.id(), result.contradictions());
+            return false;
+        }
+        return true;
     }
 
     private static List<String> contextLines(List<SearchHit> hits) {

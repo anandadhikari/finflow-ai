@@ -656,15 +656,17 @@ system and user messages). `InvestigationPromptInputs` now renders the facts and
 `InvestigationService` and the live test, which closes the gap where the live helper left out the `batch` and
 `raised at` lines. `AnswerEvaluator.evaluateContent` scores the corpus rubric without checking the parser outcome.
 `prompts/investigation-v3.st` adds the completeness rule (state the reference, state the amounts, do not claim a
-settlement is confirmed), and corpus `2026-12-12.4` targets it. The first v3 run left the reference and the
+settlement is confirmed), and corpus `2026-12-12.5` targets it. The first v3 run left the reference and the
 amounts out of most summaries (4/10); the prompt then gained field-level rules that require naming the reference
-and both amounts and copying the values exactly. Two consecutive live runs on one host
+and both amounts and copying the values exactly. One run also wrote "The settled amount is not recorded" in the
+duplicate case, where the facts contain 1200.00. That false sentence names no number, so the grounding check could
+not catch it. Java now checks the summary against the facts in `AnswerFactChecker` and discards an answer that
+claims an amount is absent while the facts record it; the caller returns the deterministic fallback, and the live
+test applies the same check and records `rejected` with the contradictions. Two live runs after the change
 (`docs/evaluation/reports/2026-12-12-llama3.2-prompt-v3.json`) each passed 8/10 content-rubric cases with 0
-grounding violations (367.4 s and 366.2 s for the model calls), and every summary names the reference and both
-amounts. The same two exact-phrase items miss in both runs: "appears twice" in the duplicate summary and
-"cannot be confirmed" plus the PENDING status word in the pending summary. The model also wrote "The settled
-amount is not recorded" in the duplicate case, where the amount is present; that is recorded as a model-quality
-finding. The exact-phrase rubric is a completeness proxy, not an accuracy measure. The open external items, the checked reasons and the rechecked free
+grounding violations and no rejection, and every summary names the reference and both amounts. The same two
+exact-phrase items miss in both runs: "appears twice" in the duplicate summary and "cannot be confirmed" in
+the pending summary. The exact-phrase rubric is a completeness proxy, not an accuracy measure. The open external items, the checked reasons and the rechecked free
 space (about 160 GB on `C:` on 2026-12-13, so disk space is no longer the blocker) are recorded in
 `docs/evaluation/README.md`.
 
@@ -848,11 +850,12 @@ _Agents: list unresolved questions here instead of silently guessing._
   because `vector(768)` is fixed.
 - AI answer quality — **harness implemented (ADR 0025)**. A versioned corpus and `InvestigationEvaluationTest`
   check the parser contract, required facts/actions, forbidden text and grounding of every amount, reference and
-  status in CI; the measured result is `10/10 rubric cases passed` on corpus `2026-12-12.4`. That result is not an
+  status in CI; the measured result is `10/10 rubric cases passed` on corpus `2026-12-12.5`. That result is not an
   accuracy score: the answers are constructed fixtures. The first live prompt-v3 run passed 4/10 and left out the
   reference and amounts; after the prompt was tightened, two consecutive live runs passed 8/10 each with 0
-  grounding violations, with every summary naming the reference and both amounts. No live-model accuracy has been
-  measured, so none is claimed. See `docs/evaluation/README.md`.
+  grounding violations, with every summary naming the reference and both amounts. An answer that contradicts a
+  recorded amount is now discarded by `AnswerFactChecker` and replaced with the deterministic fallback. No
+  live-model accuracy has been measured, so none is claimed. See `docs/evaluation/README.md`.
 - Authentication is HS256 with a **shared secret**, so any service holding `JWT_SECRET` could mint an ADMIN
   token. Production would use RS256 (private key only in the issuer) or an external IdP. See ADR 0007.
 - No refresh tokens and no revocation: a token is valid until it expires (`JWT_TTL`, one hour by default).
