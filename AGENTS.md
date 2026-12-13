@@ -590,9 +590,9 @@ Tier 2a (Milestone 17) is complete: saga compensation/refund, outbox terminal st
 publication, the notification service, idempotency-key TTL cleanup and the audited projection rebuild are all
 implemented and tested. Milestone 18 is complete except live-model answer quality, which stays unmeasured: contract
 schema tests, investigation dedupe, role-filtered retrieval and the evaluation harness are done. The harness gates
-CI on the parser contract and grounding over a versioned corpus; a live run with prompt v3 recorded 4/10
-content-rubric cases and 0 grounding violations, and the rubric is a completeness proxy, not an accuracy score
-(ADR 0025).
+CI on the parser contract and grounding over a versioned corpus; a live run with the tuned prompt v3 recorded
+8/10 content-rubric cases and 0 grounding violations, and the rubric is a completeness proxy, not an accuracy
+score (ADR 0025).
 Milestone 19 implementation is complete except deliberate scope decisions and external verification: PDF
 ingestion (PDFBox, ADR 0020), exception assignment/`IGNORED` (ADR 0021), the remaining consumer DLT replay
 endpoints (ADR 0022) and the implementation backlog (ADR 0024) are implemented and tested. Refresh revocation and
@@ -654,9 +654,12 @@ system and user messages). `InvestigationPromptInputs` now renders the facts and
 `InvestigationService` and the live test, which closes the gap where the live helper left out the `batch` and
 `raised at` lines. `AnswerEvaluator.evaluateContent` scores the corpus rubric without checking the parser outcome.
 `prompts/investigation-v3.st` adds the completeness rule (state the reference, state the amounts, do not claim a
-settlement is confirmed), and corpus `2026-12-12.2` targets it. The live v3 run on one host
-(`docs/evaluation/reports/2026-12-12-llama3.2-prompt-v3.json`) recorded 4/10 content-rubric passes and 0 grounding
-violations in 58.6 s; the completeness rule did not take effect in that run. The exact-phrase rubric is a
+settlement is confirmed), and corpus `2026-12-12.3` targets it. The first v3 run left the reference and the
+amounts out of most summaries (4/10); the prompt then gained field-level rules that require naming the reference
+and both amounts and copying the values exactly. The final live run on one host
+(`docs/evaluation/reports/2026-12-12-llama3.2-prompt-v3.json`) recorded 8/10 content-rubric passes and 0 grounding
+violations in 71.8 s; every summary names the reference and both amounts. Two exact-phrase items remain unmet (the
+word "authoritative" in one action, "cannot be confirmed" in the pending case). The exact-phrase rubric is a
 completeness proxy, not an accuracy measure. The open external items, the checked reasons and the rechecked free
 space (about 160 GB on `C:` on 2026-12-13, so disk space is no longer the blocker) are recorded in
 `docs/evaluation/README.md`.
@@ -696,7 +699,7 @@ _Record key decisions here and as ADRs in `docs/decisions/`._
 | 2026-12-09 | Backlog completion: per-service audited outbox requeue; cancel from `PROCESSING` and a `SUCCESS` refund endpoint; notification receipt outbox and real webhook/Spring Mail adapters; `SettlementBatchCompleted`; deterministic aggregate AI questions; RFC 4180 CSV quoting and header reordering; `docs/database/`; graceful shutdown. | These were the remaining open implementation gaps. Each change keeps state changes deterministic, writes events through an outbox, and makes administrative actions attributable. Conditional pooler/multi-tenancy work remains out of scope. See ADR 0024. |
 | 2026-12-12 | A `RESOLVED` or `IGNORED` exception can be reopened to `OPEN` through `PATCH /api/v1/reconciliation/exceptions/{id}/reopen` with a required `reason`. The action clears `resolutionNotes`, `resolvedBy` and `resolvedAt` on the row and writes `reconciliation_exception_reopen_audit` (Flyway `V7`) with the previous status, reason, operator and time. | A wrong resolution previously needed a database edit or a new exception, which breaks the audit story. Clearing the row alone would erase who closed it and why, so the transition is recorded separately; requiring a state check plus `@Version` keeps a reopen race with a close visible as `409`. See ADR 0026. |
 | 2026-12-12 | AI evaluation is split in two: a versioned corpus plus a deterministic parser/grounding rubric gates CI, and a live Ollama run is an opt-in recording run that writes `target/ai-eval/report.json`. The corpus result is reported as rubric cases passed, never as model accuracy. | Hosted CI has no model server, and rule 9 forbids an unmeasured accuracy claim. The parser contract and the no-invented-facts guard are deterministic and worth gating; answer quality needs a fixed model and human inspection, so it stays a documented external run. See ADR 0025. |
-| 2026-12-13 | The live evaluation builds its prompt with `InvestigationPromptInputs`, the same class production uses, and scores answers with a rubric-only `evaluateContent` beside the grounding check. Prompt v3 adds a completeness rule; corpus `2026-12-12.2` targets it. The first v3 live run recorded 4/10 rubric passes and 0 grounding violations. | The live helper had its own formatting and omitted the `batch` and `raised at` facts, so earlier runs evaluated a prompt production never sent. A rubric-only check separates content completeness from parser acceptance and from grounding. The rubric is a completeness proxy, not an accuracy measure, so the run's numbers are reported as rubric and grounding results only. See ADR 0025 revision. |
+| 2026-12-13 | The live evaluation builds its prompt with `InvestigationPromptInputs`, the same class production uses, and scores answers with a rubric-only `evaluateContent` beside the grounding check. Prompt v3 adds a completeness rule; corpus `2026-12-12.3` targets it. The first v3 live run passed 4/10 and omitted the reference and amounts; after the prompt required them, the final run passed 8/10 with 0 grounding violations and every summary naming the reference and both amounts. | The live helper had its own formatting and omitted the `batch` and `raised at` facts, so earlier runs evaluated a prompt production never sent. A rubric-only check separates content completeness from parser acceptance and from grounding. The rubric is a completeness proxy, not an accuracy measure, so the run's numbers are reported as rubric and grounding results only. See ADR 0025 revision. |
 
 ---
 

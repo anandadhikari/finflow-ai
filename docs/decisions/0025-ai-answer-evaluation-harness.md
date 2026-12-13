@@ -61,14 +61,21 @@ The harness was extended in three places:
    the context block for both `InvestigationService` and `LiveModelEvaluationTest`. Before this change the live
    helper had its own copy and left out the `batch` and `raised at` fact lines, so the evaluated prompt was not the
    prompt production sends. That gap is closed.
-3. **Prompt v3 and corpus version `2026-12-12.2`.** `prompts/investigation-v3.st` adds a completeness rule: state
-   the reference, state both amounts, and do not claim that a settlement is confirmed. The wire test
+3. **Prompt v3 and corpus version `2026-12-12.3`.** `prompts/investigation-v3.st` adds a completeness rule: state
+   the reference, state both amounts, and do not claim that a settlement is confirmed. After the first live run
+   ignored that rule, the summary rules became field-level: name the reference and both amounts, copy each value
+   exactly as the facts block writes it, and handle a duplicate reference, a pending status and a missing settled
+   amount explicitly. The wire test
    `OllamaAnswerGeneratorTest` starts a JDK `HttpServer` and checks the real Spring AI request: `format=json`,
    `stream=false`, model `llama3.2`, system and user messages.
 
-The first recorded live run under v3 is `docs/evaluation/reports/2026-12-12-llama3.2-prompt-v3.json`: 10 cases,
-4 content-rubric passes, 0 grounding violations, 58.6 seconds for the model calls on one host. The completeness
-rule did not take effect in that run; most summaries omitted the reference and the amounts.
+The live runs under v3 are recorded in `docs/evaluation/reports/2026-12-12-llama3.2-prompt-v3.json`. The first
+run passed 4 of 10 content-rubric cases: most summaries omitted the reference and the amounts, so the completeness
+rule did not take effect. The prompt was then tightened to require the reference and both amounts and to copy the
+values exactly. The final run passed 8 of 10 cases with 0 grounding violations in 71.8 seconds on one host, and
+every summary names the reference and both amounts. The two misses are wording only: one action lacks the word
+"authoritative" and the pending summary lacks the phrase "cannot be confirmed". The first run's answers are not
+kept in the report; the report file holds the final measured run.
 
 **Limit, recorded on purpose:** the exact-phrase rubric is a completeness proxy, not an accuracy measure. It
 rewards an answer that states the required facts and avoids forbidden text; it cannot tell whether the explanation

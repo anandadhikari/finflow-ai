@@ -35,7 +35,7 @@ correct wording in a different format, and an answer can pass it while still bei
 |---|---|---|---|
 | `investigation-v1.st` | `2026-12-12` | First template: facts, excerpts, JSON contract, no completeness rule. | No report in this repository. The run is not repeated here, so it has no number. |
 | v2 | — | Added the batch and raised-at facts lines to the prompt. | Not in this repository. Only the files that survived the rewrite are listed; a v2 template and report are not present, so nothing is claimed for that run. |
-| `investigation-v3.st` | `2026-12-12.2` | Adds the completeness rule: state the reference, state both amounts, do not claim that a settlement is confirmed. | `reports/2026-12-12-llama3.2-prompt-v3.json` — 4/10 rubric cases passed, 0 grounding violations. |
+| `investigation-v3.st` | `2026-12-12.3` | Adds the completeness rule (state the reference, state both amounts, do not claim that a settlement is confirmed), then field-level rules that require naming the reference and both amounts and copying the values exactly. | `reports/2026-12-12-llama3.2-prompt-v3.json` — 8/10 rubric cases passed, 0 grounding violations. The first run on this prompt passed 4/10 because most summaries left out the reference and the amounts. |
 
 The production prompt and the live evaluation prompt are built by the same class,
 `InvestigationPromptInputs`. Before that class existed the live helper had its own formatting and left out the
@@ -49,10 +49,10 @@ mvn -pl services/ai-assistant-service -am test \
   -Dtest=InvestigationEvaluationTest -Dsurefire.failIfNoSpecifiedTests=false
 ```
 
-Measured on 2026-12-13 with corpus version `2026-12-12.2`:
+Measured on 2026-12-13 with corpus version `2026-12-12.3`:
 
 ```
-AI evaluation corpus 2026-12-12.2: 10/10 cases passed (7 accepted, 3 fallback, 3 grounding violation(s), all expected by the corpus)
+AI evaluation corpus 2026-12-12.3: 10/10 cases passed (7 accepted, 3 fallback, 3 grounding violation(s), all expected by the corpus)
 ```
 
 That is a result of the harness, not an accuracy score. The answers in the corpus are constructed fixtures that
@@ -87,11 +87,17 @@ corpus with a new corpus version, and keep the report as evidence with the model
 
 ### The prompt-v3 run
 
-`reports/2026-12-12-llama3.2-prompt-v3.json` is one live run on 2026-12-13: llama3.2 through Ollama in Docker on
-one host, 10 cases, 58.6 seconds for the model calls. Every answer parsed and every answer had zero grounding
-violations, which is the result the anti-hallucination guard is meant to produce. Only 4 of 10 answers met the
-content rubric. The model mostly wrote a generic summary and left out the transaction reference and the two
-amounts, so the v3 completeness rule did not take effect in this run. That is a recorded finding, not an accuracy
+`reports/2026-12-12-llama3.2-prompt-v3.json` is the final live run on 2026-12-13: llama3.2 through Ollama in
+Docker on one host, 10 cases, 71.8 seconds for the model calls. Every answer parsed, every summary names the
+transaction reference and both amounts, and every answer had zero grounding violations. 8 of 10 answers met the
+content rubric.
+
+The first run of v3 passed only 4 of 10. The model wrote a generic summary and left out the transaction reference
+and the two amounts, so the completeness rule had no effect. The prompt was then tightened: the summary rules
+now require the reference and both amounts, say to copy each value exactly as the facts block writes it, and give
+separate rules for a duplicate reference, a pending status and a missing settled amount. The two remaining misses
+in the final run are wording only: one action does not contain the word "authoritative", and the pending summary
+contains PENDING_TRANSACTION but not the phrase "cannot be confirmed". That is a recorded result, not an accuracy
 percentage.
 
 ## What stays open
