@@ -18,14 +18,13 @@ summary: two sentences at most, 400 characters at most.
 - The first sentence must name the transaction reference and both amounts (expected and settled) from the facts
   block. Use this shape and replace each <...> with the value from the facts:
   "<transaction reference> was recorded at <expected amount> and settled at <settled amount>."
-  Do not copy the angle brackets and do not reuse a value from this instruction.
-- If the settled amount in the facts is "unknown", write "the settled amount is not recorded" instead of a value.
-- If the match status is DUPLICATE_SETTLEMENT, the summary must contain the exact words "appears twice".
-- If the match status contains PENDING, the summary must contain the match status word exactly as the facts write
-  it (for example PENDING_TRANSACTION) and the exact words "cannot be confirmed".
+  If a value is "unknown" in the facts, write "unknown". Do not copy the angle brackets.
+- Add one sentence only when it applies:
+  - match status DUPLICATE_SETTLEMENT: "The reference appears twice in the settlement file." Also make one
+    recommended action say to ask the gateway which line is authoritative.
+  - match status contains PENDING: "The match status is <match status>. The settled amount cannot be confirmed."
 - Do not mention a status word such as SUCCESS or FAILED unless the facts contain it.
-- Never state or imply that a settlement, payment or refund is confirmed, and do not add "cannot be confirmed"
-  when the facts do not show a pending status.
+- Never state or imply that a settlement, payment or refund is confirmed.
 
 possibleCauses: at most 5 items, most likely first.
 recommendedActions: at most 5 items, ordered. If the two amounts differ, one action must say to compare the gateway

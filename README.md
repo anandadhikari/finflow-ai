@@ -703,8 +703,9 @@ kept in step with the code rather than being an aspiration.
 
 > Status: **Milestones 16 and 17 are complete; Milestone 18 is complete except live-model answer quality, which
 > stays unmeasured; Milestone 19 implementation is complete, with cluster and trace verification external.** A
-> live prompt-v3 run recorded 8/10 content-rubric cases and 0 grounding violations after the prompt was tightened
-> to require the reference and both amounts, and it is reported as a rubric and grounding result, not as accuracy. All
+> consecutive live prompt-v3 runs each recorded 8/10 content-rubric cases and 0 grounding violations after the
+> prompt was tightened to require the reference and both amounts, and they are reported as rubric and grounding
+> results, not as accuracy. All
 > fifteen original milestones (see `AGENTS.md` §15) are complete and CI is green. The milestones below are the
 > follow-up work, ordered by dependency and value. Tick an item in `AGENTS.md` only after its completion
 > criteria are met and verified (rule: no partial ticks).
@@ -842,7 +843,7 @@ accuracy measure)
   or both (default both); upload accepts `roles`, every search and investigation retrieval joins the role, and
   a test proves an operator cannot retrieve an admin-only document. ADR 0019.
 - Evaluation harness: `src/test/resources/evaluation/golden-set.json` is a versioned corpus (10 cases, version
-  `2026-12-12.3`, prompt `investigation-v3.st`) that names the prompt template and target model.
+  `2026-12-12.4`, prompt `investigation-v3.st`) that names the prompt template and target model.
   `InvestigationEvaluationTest` runs the real parser and `AnswerEvaluator` over it and gates CI on the answer
   contract, required facts/actions, forbidden text and grounding of every amount, reference and status. Measured
   on 2026-12-13: `10/10 rubric cases passed (7 accepted, 3 fallback, 3 expected grounding violations)`.
@@ -856,11 +857,12 @@ accuracy measure)
 - Live-model answer quality is not measured. `LiveModelEvaluationTest` runs only with `FINFLOW_EVAL_LIVE=true`
   against a local Ollama, writes `target/ai-eval/report.json`, and does not gate CI. The first live prompt-v3 run
   left the reference and the two amounts out of most summaries (4/10 rubric cases). The prompt then gained
-  field-level rules that require naming the reference and both amounts and copying the values exactly. The final
-  run, recorded on 2026-12-13 in `docs/evaluation/reports/2026-12-12-llama3.2-prompt-v3.json`, passed 8/10
-  content-rubric cases with 0 grounding violations in 71.8 s, and every summary names the reference and both
-  amounts. Two exact-phrase items remain unmet. The exact-phrase rubric is a completeness proxy, not an accuracy
-  measure, and no accuracy number is claimed.
+  field-level rules that require naming the reference and both amounts and copying the values exactly. Two
+  consecutive runs on 2026-12-13, recorded in `docs/evaluation/reports/2026-12-12-llama3.2-prompt-v3.json`,
+  each passed 8/10 content-rubric cases with 0 grounding violations (367.4 s and 366.2 s), and every summary names
+  the reference and both amounts. The same two exact-phrase items miss in both runs, and the model wrote a
+  contradictory "settled amount is not recorded" sentence in the duplicate case. The exact-phrase rubric is a
+  completeness proxy, not an accuracy measure, and no accuracy number is claimed.
 
 **Description:** Make schema and behaviour evolution safe and measurable: consumer-driven contracts, an AI
 quality harness, and security hardening of retrieval. Independent of Milestones 16–17.

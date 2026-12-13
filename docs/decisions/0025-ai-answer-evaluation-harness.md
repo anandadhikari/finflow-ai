@@ -61,7 +61,7 @@ The harness was extended in three places:
    the context block for both `InvestigationService` and `LiveModelEvaluationTest`. Before this change the live
    helper had its own copy and left out the `batch` and `raised at` fact lines, so the evaluated prompt was not the
    prompt production sends. That gap is closed.
-3. **Prompt v3 and corpus version `2026-12-12.3`.** `prompts/investigation-v3.st` adds a completeness rule: state
+3. **Prompt v3 and corpus version `2026-12-12.4`.** `prompts/investigation-v3.st` adds a completeness rule: state
    the reference, state both amounts, and do not claim that a settlement is confirmed. After the first live run
    ignored that rule, the summary rules became field-level: name the reference and both amounts, copy each value
    exactly as the facts block writes it, and handle a duplicate reference, a pending status and a missing settled
@@ -72,10 +72,12 @@ The harness was extended in three places:
 The live runs under v3 are recorded in `docs/evaluation/reports/2026-12-12-llama3.2-prompt-v3.json`. The first
 run passed 4 of 10 content-rubric cases: most summaries omitted the reference and the amounts, so the completeness
 rule did not take effect. The prompt was then tightened to require the reference and both amounts and to copy the
-values exactly. The final run passed 8 of 10 cases with 0 grounding violations in 71.8 seconds on one host, and
-every summary names the reference and both amounts. The two misses are wording only: one action lacks the word
-"authoritative" and the pending summary lacks the phrase "cannot be confirmed". The first run's answers are not
-kept in the report; the report file holds the final measured run.
+values exactly. Two consecutive runs each passed 8 of 10 cases with 0 grounding violations (367.4 s and 366.2 s
+on one host), and every summary names the reference and both amounts. The same two exact-phrase items miss in both
+runs: the duplicate summary lacks "appears twice", and the pending summary lacks "cannot be confirmed" and the
+PENDING status word. The model also wrote a contradictory "settled amount is not recorded" sentence in the
+duplicate case, where the amount is present. That is a model-quality finding: the rubric cannot catch a false
+sentence that names no number. The report file holds the second run; both runs are listed in its header.
 
 **Limit, recorded on purpose:** the exact-phrase rubric is a completeness proxy, not an accuracy measure. It
 rewards an answer that states the required facts and avoids forbidden text; it cannot tell whether the explanation
