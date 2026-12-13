@@ -64,6 +64,34 @@ class AnswerFactCheckerTest {
                 "causes and actions are hypotheses or steps, not claims about the record");
     }
 
+    @Test
+    void rejectsASummaryThatStatesAnAmountTheFactsDoNotHave() {
+        ExceptionFacts facts = facts(new BigDecimal("2500.00"), new BigDecimal("2499.00"));
+        ParsedAnswer answer = answer("TXN-1 was recorded at 2500.00 and settled at 9999.00.");
+
+        AnswerFactChecker.Result result = AnswerFactChecker.check(facts, answer);
+
+        assertFalse(result.consistent());
+        assertEquals(1, result.contradictions().size());
+        assertTrue(result.contradictions().get(0).contains("9999.00"));
+    }
+
+    @Test
+    void acceptsTheDifferenceBetweenTheTwoRecordedAmounts() {
+        ExceptionFacts facts = facts(new BigDecimal("2500.00"), new BigDecimal("2499.00"));
+        ParsedAnswer answer = answer("TXN-1 was recorded at 2500.00 and settled at 2499.00, a difference of 1.00.");
+
+        assertTrue(AnswerFactChecker.check(facts, answer).consistent());
+    }
+
+    @Test
+    void acceptsAnAmountWrittenWithAThousandsSeparator() {
+        ExceptionFacts facts = facts(new BigDecimal("12500.00"), new BigDecimal("12500.00"));
+        ParsedAnswer answer = answer("TXN-1 was recorded at 12,500.00 and settled at 12,500.00.");
+
+        assertTrue(AnswerFactChecker.check(facts, answer).consistent());
+    }
+
     private static ParsedAnswer answer(String summary) {
         return new ParsedAnswer(summary, List.of("A gateway fee"), List.of("Compare the gateway report"));
     }

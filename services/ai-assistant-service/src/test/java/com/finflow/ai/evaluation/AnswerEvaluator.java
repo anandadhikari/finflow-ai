@@ -30,7 +30,7 @@ import java.util.regex.Pattern;
 public final class AnswerEvaluator {
 
     private static final Pattern MONEY =
-            Pattern.compile("(?<![\\w.,])\\d+(?:,\\d{3})*\\.\\d{2}(?![\\w.])");
+            Pattern.compile("(?<![\\w.,])\\d+(?:,\\d{3})*\\.\\d{2}(?!\\w|\\.\\d)");
     private static final Pattern REFERENCE = Pattern.compile("\\bTXN-[A-Za-z0-9-]+\\b");
     private static final Pattern UPPER_WORD = Pattern.compile("\\b[A-Z][A-Z_]{2,}\\b");
     private static final Set<String> STATUS_WORDS = Set.of(
@@ -83,8 +83,9 @@ public final class AnswerEvaluator {
     }
 
     /**
-     * Checks the answer text against the corpus rubric only: required facts in the summary, required text
-     * anywhere, required actions and forbidden text. The parser outcome is deliberately not part of this check,
+     * Checks the answer text against the corpus rubric only: required facts in the summary (a literal phrase or
+     * one of several accepted alternatives), required text anywhere, required actions and forbidden text. The
+     * parser outcome is deliberately not part of this check,
      * because a live answer is scored on its content and its grounding separately from whether the pipeline would
      * accept it. An answer that does not parse as JSON has no rubric item that can be met, so it fails.
      */
@@ -107,6 +108,13 @@ public final class AnswerEvaluator {
         for (String required : goldenCase.expected().summaryContains()) {
             if (!summaryLower.contains(required.toLowerCase(Locale.ROOT))) {
                 failures.add("the summary does not contain \"%s\"".formatted(required));
+            }
+        }
+        for (List<String> alternatives : goldenCase.expected().summaryAnyOf()) {
+            boolean present = alternatives.stream()
+                    .anyMatch(alternative -> summaryLower.contains(alternative.toLowerCase(Locale.ROOT)));
+            if (!present) {
+                failures.add("the summary contains none of %s".formatted(alternatives));
             }
         }
         for (String required : goldenCase.expected().requiredAnywhere()) {

@@ -66,12 +66,15 @@ class LiveModelEvaluationTest {
         List<Map<String, Object>> results = new ArrayList<>();
         int passed = 0;
         int groundingViolations = 0;
+        long modelMillisTotal = 0;
         for (GoldenSet.GoldenCase goldenCase : corpus.cases()) {
             String systemPrompt = prompts.systemPrompt(
                     InvestigationPromptInputs.factsBlock(goldenCase.facts()),
                     InvestigationPromptInputs.contextBlock(excerpts(goldenCase)));
+            long startedAt = System.nanoTime();
             String modelAnswer = chat(client, baseUrl, model, timeout, systemPrompt,
                     prompts.userPrompt(goldenCase.question()));
+            long modelMillis = (System.nanoTime() - startedAt) / 1_000_000;
 
             // Java validates the answer against the facts, exactly as InvestigationService does. A contradictory
             // answer is discarded and the deterministic fallback is what an operator would receive.
@@ -93,7 +96,7 @@ class LiveModelEvaluationTest {
             }
 
             GoldenSet.Expectation contractAndGroundingOnly = new GoldenSet.Expectation(
-                    "ACCEPTED", List.of(), List.of(), List.of(), List.of(), 0);
+                    "ACCEPTED", List.of(), List.of(), List.of(), List.of(), List.of(), 0);
             GoldenSet.GoldenCase live = new GoldenSet.GoldenCase(goldenCase.id(), goldenCase.question(),
                     goldenCase.facts(), goldenCase.retrievedDocuments(), answer, contractAndGroundingOnly);
             AnswerEvaluator.CaseResult result = evaluator.evaluate(live, parser);
@@ -106,6 +109,7 @@ class LiveModelEvaluationTest {
                 passed++;
             }
             groundingViolations += result.groundingViolations().size();
+            modelMillisTotal += modelMillis;
 
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("id", goldenCase.id());
@@ -116,6 +120,7 @@ class LiveModelEvaluationTest {
             row.put("rejected", rejected);
             row.put("factContradictions", contradictions);
             row.put("passed", casePassed);
+            row.put("modelMillis", modelMillis);
             row.put("modelAnswer", modelAnswer);
             row.put("answer", answer);
             results.add(row);
@@ -134,6 +139,9 @@ class LiveModelEvaluationTest {
         document.put("cases", results.size());
         document.put("passed", passed);
         document.put("groundingViolations", groundingViolations);
+        document.put("modelMillisTotal", modelMillisTotal);
+        document.put("latencyNote", "modelMillis is the wall-clock time of one /api/chat call, not the latency of the "
+                + "investigation endpoint");
         document.put("results", results);
         MAPPER.writerWithDefaultPrettyPrinter().writeValue(report.toFile(), document);
         System.out.printf("Live evaluation: %d/%d cases passed, %d grounding violation(s)%n",

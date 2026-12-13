@@ -35,7 +35,7 @@ correct wording in a different format, and an answer can pass it while still bei
 |---|---|---|---|
 | `investigation-v1.st` | `2026-12-12` | First template: facts, excerpts, JSON contract, no completeness rule. | No report in this repository. The run is not repeated here, so it has no number. |
 | v2 | — | Added the batch and raised-at facts lines to the prompt. | Not in this repository. Only the files that survived the rewrite are listed; a v2 template and report are not present, so nothing is claimed for that run. |
-| `investigation-v3.st` | `2026-12-12.5` | Adds the completeness rule (state the reference, state both amounts, do not claim that a settlement is confirmed), then field-level rules that require naming the reference and both amounts and copying the values exactly. | `reports/2026-12-12-llama3.2-prompt-v3.json` — two consecutive runs, each 8/10 rubric cases with 0 grounding violations. The first run on this prompt passed 4/10 because most summaries left out the reference and the amounts. |
+| `investigation-v3.st` | `2026-12-12.6` | Adds the completeness rule (state the reference, state both amounts, do not claim that a settlement is confirmed), then field-level rules that require naming the reference and both amounts and copying the values exactly. | `reports/2026-12-12-llama3.2-prompt-v3.json` — two consecutive runs, each 8/10 rubric cases with 0 grounding violations. The first run on this prompt passed 4/10 because most summaries left out the reference and the amounts. |
 
 The production prompt and the live evaluation prompt are built by the same class,
 `InvestigationPromptInputs`. Before that class existed the live helper had its own formatting and left out the
@@ -49,11 +49,17 @@ mvn -pl services/ai-assistant-service -am test \
   -Dtest=InvestigationEvaluationTest -Dsurefire.failIfNoSpecifiedTests=false
 ```
 
-Measured on 2026-12-13 with corpus version `2026-12-12.5`:
+Measured on 2026-12-13 with corpus version `2026-12-12.6`:
 
 ```
-AI evaluation corpus 2026-12-12.5: 10/10 cases passed (7 accepted, 3 fallback, 3 grounding violation(s), all expected by the corpus)
+AI evaluation corpus 2026-12-12.6: 12/12 cases passed (9 accepted, 3 fallback, 3 grounding violation(s), all expected by the corpus)
 ```
+
+Corpus `2026-12-12.6` also holds two regression cases (`recorded-amount-mismatch-answer`,
+`recorded-code-fence-answer`) that are answers llama3.2 actually wrote in a recorded run. A summary requirement can
+name several accepted alternatives (`summaryAnyOf`), so the duplicate case accepts "appears twice", "more than
+once" or "duplicate", and the pending case accepts "cannot be confirmed" or a statement that the transaction has
+not reached SUCCESS. The check is then about the key state, not one exact sentence.
 
 That is a result of the harness, not an accuracy score. The answers in the corpus are constructed fixtures that
 cover the answer shapes and failure modes the pipeline must handle. They are not a recording of model output, so
@@ -85,6 +91,18 @@ passed, and it had zero grounding violations. The fixture's expected violation c
 answer: a live answer must have zero violations. Inspect the report, promote the answers you accept into the
 corpus with a new corpus version, and keep the report as evidence with the model name and date.
 
+### Corpus 6 live run (model latency)
+
+`reports/2026-12-13-llama3.2-prompt-v3-corpus-6.json` holds one run on 2026-12-13 over corpus `2026-12-12.6`:
+12 cases, 10 passed, 0 grounding violations, 0 rejected answers. The two misses are the duplicate and pending
+summaries, which name the reference and the amounts but do not state the duplicate or the pending state in any
+accepted wording.
+
+The same report holds the first measured model latency: the 12 `/api/chat` calls took 89.4 s in total, with a
+minimum of 4.1 s, a median of 7.4 s and a maximum of 14.7 s. This is model-call time, not the latency of
+`POST /api/v1/ai/investigations` (which adds fact loading, retrieval, validation and the audit write). The
+endpoint latency is still unmeasured.
+
 ### The prompt-v3 run
 
 `reports/2026-12-12-llama3.2-prompt-v3.json` holds two consecutive live runs on 2026-12-13: llama3.2 through
@@ -102,7 +120,8 @@ the pending summary does not contain "cannot be confirmed".
 An earlier run wrote "The settled amount is not recorded" although the facts contain 1200.00. That false sentence
 has no number in it, so the grounding check did not flag it. Java now checks the summary against the facts in
 `AnswerFactChecker`: if the facts record an amount, a summary that calls that amount absent is discarded and the
-deterministic fallback is returned. The live test applies the same check and records `rejected` with the
+deterministic fallback is returned. The same check now also rejects a summary that states a money value which is
+neither recorded amount nor their difference, so a wrong amount cannot reach an operator either. The live test applies the same check and records `rejected` with the
 contradictions. Neither of the two recorded runs produced such an answer, so the guard was not exercised live; it
 is proven by `AnswerFactCheckerTest` and the integration test
 `fallsBackWhenTheModelSaysARecordedAmountIsNotRecorded`. This is a recorded result, not an accuracy percentage.

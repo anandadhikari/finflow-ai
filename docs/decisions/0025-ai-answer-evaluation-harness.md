@@ -76,6 +76,11 @@ values exactly. Two consecutive runs each passed 8 of 10 cases with 0 grounding 
 names the reference and both amounts. The same two exact-phrase items miss in both runs: the duplicate summary
 lacks "appears twice", and the pending summary lacks "cannot be confirmed".
 
+Corpus `2026-12-12.6` replaces exact summary phrases with accepted alternatives (`summaryAnyOf`): the duplicate
+case accepts "appears twice", "more than once" or "duplicate", and the pending case accepts "cannot be
+confirmed" or a statement that the transaction has not reached SUCCESS. Two cases are answers llama3.2 wrote in a
+recorded run, kept as regression cases. The check is now about the key state, not one sentence.
+
 A run on 2026-12-13 also wrote "The settled amount is not recorded" in the duplicate case, where the facts
 contain 1200.00. That false sentence names no number, so the grounding check could not catch it. Java now checks
 the summary against the facts in `AnswerFactChecker` and discards an answer that claims an amount is absent while

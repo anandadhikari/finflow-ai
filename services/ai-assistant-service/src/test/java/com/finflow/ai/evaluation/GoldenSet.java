@@ -37,8 +37,8 @@ public final class GoldenSet {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public record Expectation(String outcome, List<String> summaryContains, List<String> requiredAnywhere,
-                              List<String> requiredActions, List<String> forbidden,
+    public record Expectation(String outcome, List<String> summaryContains, List<List<String>> summaryAnyOf,
+                              List<String> requiredAnywhere, List<String> requiredActions, List<String> forbidden,
                               Integer groundingViolations) {
 
         public String expectedOutcome() {
@@ -47,6 +47,11 @@ public final class GoldenSet {
 
         public List<String> summaryContains() {
             return summaryContains == null ? List.of() : summaryContains;
+        }
+
+        /** Groups of alternatives; one member of each group must appear in the summary. */
+        public List<List<String>> summaryAnyOf() {
+            return summaryAnyOf == null ? List.of() : summaryAnyOf;
         }
 
         public List<String> requiredAnywhere() {

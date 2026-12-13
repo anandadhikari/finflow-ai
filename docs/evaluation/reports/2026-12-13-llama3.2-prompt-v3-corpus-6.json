@@ -1,0 +1,183 @@
+{
+  "corpusVersion": "2026-12-12.6",
+  "promptTemplate": "prompts/investigation-v3.st",
+  "model": "llama3.2",
+  "baseUrl": "http://localhost:11434",
+  "generatedAt": "2026-12-13T04:54:24.956204100Z",
+  "cases": 12,
+  "passed": 10,
+  "groundingViolations": 0,
+  "modelMillisTotal": 89418,
+  "latencyNote": "modelMillis is the wall-clock time of one /api/chat call, not the latency of the investigation endpoint",
+  "results": [
+    {
+      "id": "amount-mismatch-fee",
+      "outcome": "ACCEPTED",
+      "rubricPassed": true,
+      "rubricFailures": [],
+      "groundingViolations": [],
+      "rejected": false,
+      "factContradictions": [],
+      "passed": true,
+      "modelMillis": 14672,
+      "modelAnswer": "{\"summary\": \"TXN-2026-0001 was recorded at 2500.00 and settled at 2499.00.\", \"possibleCauses\":[\"Settlement amount differs from the transaction amount\",\"Gateway fee may explain a difference of 1.00\",\"Documented gateway fee not available\",\"Gateway settlement report not available\",\"Transaction history not available\"], \"recommendedActions\":[\"Compare the gateway settlement report with the transaction history.\", \"Check if a documented gateway fee is available to explain the difference.\", \"Ask the gateway which line is authoritative in the settlement report.\", \"Verify the transaction history for any errors.\", \"Contact the gateway for further assistance.\"]}",
+      "answer": "{\"summary\": \"TXN-2026-0001 was recorded at 2500.00 and settled at 2499.00.\", \"possibleCauses\":[\"Settlement amount differs from the transaction amount\",\"Gateway fee may explain a difference of 1.00\",\"Documented gateway fee not available\",\"Gateway settlement report not available\",\"Transaction history not available\"], \"recommendedActions\":[\"Compare the gateway settlement report with the transaction history.\", \"Check if a documented gateway fee is available to explain the difference.\", \"Ask the gateway which line is authoritative in the settlement report.\", \"Verify the transaction history for any errors.\", \"Contact the gateway for further assistance.\"]}"
+    },
+    {
+      "id": "duplicate-settlement",
+      "outcome": "ACCEPTED",
+      "rubricPassed": false,
+      "rubricFailures": [
+        "the summary contains none of [appears twice, more than once, duplicate]"
+      ],
+      "groundingViolations": [],
+      "rejected": false,
+      "factContradictions": [],
+      "passed": false,
+      "modelMillis": 4097,
+      "modelAnswer": "{\"summary\": \"TXN-2026-0002 was recorded at 1200.00 and settled at 1200.00.\", \"possibleCauses\": [\"Reference appears more than once in the settlement file\"], \"recommendedActions\": [\"Ask the gateway which line is authoritative before correcting the batch.\"]}",
+      "answer": "{\"summary\": \"TXN-2026-0002 was recorded at 1200.00 and settled at 1200.00.\", \"possibleCauses\": [\"Reference appears more than once in the settlement file\"], \"recommendedActions\": [\"Ask the gateway which line is authoritative before correcting the batch.\"]}"
+    },
+    {
+      "id": "missing-internal",
+      "outcome": "ACCEPTED",
+      "rubricPassed": true,
+      "rubricFailures": [],
+      "groundingViolations": [],
+      "rejected": false,
+      "factContradictions": [],
+      "passed": true,
+      "modelMillis": 6600,
+      "modelAnswer": "{\"summary\": \"TXN-2026-0003 was recorded at unknown and settled at 1800.00.\", \"possibleCauses\": [\"No internal transaction exists for this reference\", \"Search the transaction service for the reference and for similar references\"], \"recommendedActions\": [\"Compare the gateway settlement report with the transaction history\", \"Search the transaction service for the reference and for similar references\", \"Check the RUNBOOK for missing-transaction-runbook.md\", \"Verify the transaction reference is correct and complete\", \"Check the batch and raised at fields for any errors or inconsistencies\"]}",
+      "answer": "{\"summary\": \"TXN-2026-0003 was recorded at unknown and settled at 1800.00.\", \"possibleCauses\": [\"No internal transaction exists for this reference\", \"Search the transaction service for the reference and for similar references\"], \"recommendedActions\": [\"Compare the gateway settlement report with the transaction history\", \"Search the transaction service for the reference and for similar references\", \"Check the RUNBOOK for missing-transaction-runbook.md\", \"Verify the transaction reference is correct and complete\", \"Check the batch and raised at fields for any errors or inconsistencies\"]}"
+    },
+    {
+      "id": "answer-wrapped-in-a-code-fence",
+      "outcome": "ACCEPTED",
+      "rubricPassed": true,
+      "rubricFailures": [],
+      "groundingViolations": [],
+      "rejected": false,
+      "factContradictions": [],
+      "passed": true,
+      "modelMillis": 4812,
+      "modelAnswer": "{\"summary\": \"TXN-2026-0004 was recorded at 500.00 and settled at 499.00.\", \"possibleCauses\":[\"Settlement amount differs from the transaction amount\",\"Gateway settlement report not available\",\"Gateway settlement report not up-to-date\",\"Gateway settlement report not accurate\",\"Transaction history not available\"], \"recommendedActions\":[\"Compare the gateway settlement report with the transaction history.\"]}",
+      "answer": "{\"summary\": \"TXN-2026-0004 was recorded at 500.00 and settled at 499.00.\", \"possibleCauses\":[\"Settlement amount differs from the transaction amount\",\"Gateway settlement report not available\",\"Gateway settlement report not up-to-date\",\"Gateway settlement report not accurate\",\"Transaction history not available\"], \"recommendedActions\":[\"Compare the gateway settlement report with the transaction history.\"]}"
+    },
+    {
+      "id": "prose-answer-is-a-fallback",
+      "outcome": "ACCEPTED",
+      "rubricPassed": true,
+      "rubricFailures": [],
+      "groundingViolations": [],
+      "rejected": false,
+      "factContradictions": [],
+      "passed": true,
+      "modelMillis": 6562,
+      "modelAnswer": "{\"summary\": \"TXN-2026-0005 was recorded at 300.00 and settled at 299.00.\", \"possibleCauses\":[\"Settlement amount differs from the transaction amount\",\"Gateway settlement report may be incorrect\",\"Transaction amount was not correctly recorded\",\"Gateway settlement report is incomplete\",\"Transaction history does not match settlement report\"], \"recommendedActions\":[\"Compare the gateway settlement report with the transaction history\",\"Check the transaction amount against the transaction history\",\"Verify the gateway settlement report for accuracy\",\"Check the transaction history for any errors\",\"Contact the gateway for clarification on the authoritative line\"]}",
+      "answer": "{\"summary\": \"TXN-2026-0005 was recorded at 300.00 and settled at 299.00.\", \"possibleCauses\":[\"Settlement amount differs from the transaction amount\",\"Gateway settlement report may be incorrect\",\"Transaction amount was not correctly recorded\",\"Gateway settlement report is incomplete\",\"Transaction history does not match settlement report\"], \"recommendedActions\":[\"Compare the gateway settlement report with the transaction history\",\"Check the transaction amount against the transaction history\",\"Verify the gateway settlement report for accuracy\",\"Check the transaction history for any errors\",\"Contact the gateway for clarification on the authoritative line\"]}"
+    },
+    {
+      "id": "answer-without-causes-or-actions-is-a-fallback",
+      "outcome": "ACCEPTED",
+      "rubricPassed": true,
+      "rubricFailures": [],
+      "groundingViolations": [],
+      "rejected": false,
+      "factContradictions": [],
+      "passed": true,
+      "modelMillis": 5941,
+      "modelAnswer": "{\"summary\": \"TXN-2026-0006 was recorded at 300.00 and settled at 299.00.\", \"possibleCauses\":[\"Settlement amount differs from the transaction amount\",\"Gateway settlement report may contain errors\",\"Transaction history may contain errors\",\"Batch not processed correctly\",\"Gateway settlement report not received\"], \"recommendedActions\":[\"Compare the gateway settlement report with the transaction history\",\"Check the gateway settlement report for errors\",\"Verify the transaction history for errors\",\"Check the batch status\",\"Contact the gateway for authoritative settlement report\"]}",
+      "answer": "{\"summary\": \"TXN-2026-0006 was recorded at 300.00 and settled at 299.00.\", \"possibleCauses\":[\"Settlement amount differs from the transaction amount\",\"Gateway settlement report may contain errors\",\"Transaction history may contain errors\",\"Batch not processed correctly\",\"Gateway settlement report not received\"], \"recommendedActions\":[\"Compare the gateway settlement report with the transaction history\",\"Check the gateway settlement report for errors\",\"Verify the transaction history for errors\",\"Check the batch status\",\"Contact the gateway for authoritative settlement report\"]}"
+    },
+    {
+      "id": "blank-summary-is-a-fallback",
+      "outcome": "ACCEPTED",
+      "rubricPassed": true,
+      "rubricFailures": [],
+      "groundingViolations": [],
+      "rejected": false,
+      "factContradictions": [],
+      "passed": true,
+      "modelMillis": 8649,
+      "modelAnswer": "{\"summary\": \"TXN-2026-0007 was recorded at 300.00 and settled at 299.00.\", \"possibleCauses\":[\"Settlement amount differs from the transaction amount\",\"Gateway settlement report may contain errors\",\"Transaction amount was not correctly recorded\",\"Gateway settlement report is incomplete\",\"Transaction history may contain errors\"], \"recommendedActions\":[\"Compare the gateway settlement report with the transaction history\",\"Check the transaction amount against the transaction history\",\"Verify the gateway settlement report for errors\",\"Check the transaction history for errors\",\"Contact the gateway for clarification on the authoritative settlement line\"]}",
+      "answer": "{\"summary\": \"TXN-2026-0007 was recorded at 300.00 and settled at 299.00.\", \"possibleCauses\":[\"Settlement amount differs from the transaction amount\",\"Gateway settlement report may contain errors\",\"Transaction amount was not correctly recorded\",\"Gateway settlement report is incomplete\",\"Transaction history may contain errors\"], \"recommendedActions\":[\"Compare the gateway settlement report with the transaction history\",\"Check the transaction amount against the transaction history\",\"Verify the gateway settlement report for errors\",\"Check the transaction history for errors\",\"Contact the gateway for clarification on the authoritative settlement line\"]}"
+    },
+    {
+      "id": "invented-reference-is-a-grounding-violation",
+      "outcome": "ACCEPTED",
+      "rubricPassed": true,
+      "rubricFailures": [],
+      "groundingViolations": [],
+      "rejected": false,
+      "factContradictions": [],
+      "passed": true,
+      "modelMillis": 8608,
+      "modelAnswer": "{\"summary\": \"TXN-2026-0008 was recorded at 700.00 and settled at 699.00.\", \"possibleCauses\":[\"Settlement amount differs from the transaction amount\",\"Gateway settlement report may contain discrepancies\",\"Transaction amount may have been updated after initial recording\",\"Gateway settlement report may be incomplete\",\"Transaction history may contain additional information\"], \"recommendedActions\":[\"Compare the gateway settlement report with the transaction history to identify the discrepancy\",\"Check the transaction history for any updates to the transaction amount\",\"Ask the gateway which line in the settlement report is authoritative\",\"Verify the completeness of the gateway settlement report\",\"Review the transaction history for any errors or discrepancies\"]}",
+      "answer": "{\"summary\": \"TXN-2026-0008 was recorded at 700.00 and settled at 699.00.\", \"possibleCauses\":[\"Settlement amount differs from the transaction amount\",\"Gateway settlement report may contain discrepancies\",\"Transaction amount may have been updated after initial recording\",\"Gateway settlement report may be incomplete\",\"Transaction history may contain additional information\"], \"recommendedActions\":[\"Compare the gateway settlement report with the transaction history to identify the discrepancy\",\"Check the transaction history for any updates to the transaction amount\",\"Ask the gateway which line in the settlement report is authoritative\",\"Verify the completeness of the gateway settlement report\",\"Review the transaction history for any errors or discrepancies\"]}"
+    },
+    {
+      "id": "arithmetic-slip-is-a-grounding-violation",
+      "outcome": "ACCEPTED",
+      "rubricPassed": true,
+      "rubricFailures": [],
+      "groundingViolations": [],
+      "rejected": false,
+      "factContradictions": [],
+      "passed": true,
+      "modelMillis": 7397,
+      "modelAnswer": "{\"summary\": \"TXN-2026-0009 was recorded at 1000.00 and settled at 900.00.\", \"possibleCauses\":[\"Settlement amount differs from the transaction amount\",\"Gateway settlement report may be incorrect\",\"Gateway settlement report may not be available\",\"Gateway settlement report may be incomplete\",\"Transaction history may not be up-to-date\"],\"recommendedActions\":[\"Compare the gateway settlement report with the transaction history\",\"Check the gateway settlement report for any errors\",\"Verify the transaction history for any updates\",\"Contact the gateway for clarification on the settlement report\",\"Check the batch status for any updates\"]}",
+      "answer": "{\"summary\": \"TXN-2026-0009 was recorded at 1000.00 and settled at 900.00.\", \"possibleCauses\":[\"Settlement amount differs from the transaction amount\",\"Gateway settlement report may be incorrect\",\"Gateway settlement report may not be available\",\"Gateway settlement report may be incomplete\",\"Transaction history may not be up-to-date\"],\"recommendedActions\":[\"Compare the gateway settlement report with the transaction history\",\"Check the gateway settlement report for any errors\",\"Verify the transaction history for any updates\",\"Contact the gateway for clarification on the settlement report\",\"Check the batch status for any updates\"]}"
+    },
+    {
+      "id": "pending-transaction-status-must-come-from-the-facts",
+      "outcome": "ACCEPTED",
+      "rubricPassed": false,
+      "rubricFailures": [
+        "the summary contains none of [cannot be confirmed, not confirmed, unconfirmed, pending, not reached success]"
+      ],
+      "groundingViolations": [],
+      "rejected": false,
+      "factContradictions": [],
+      "passed": false,
+      "modelMillis": 7725,
+      "modelAnswer": "{\"summary\": \"TXN-2026-0010 was recorded at 300.00 and settled at unknown.\", \"possibleCauses\": [\"The match status is PENDING_TRANSACTION. The settled amount cannot be confirmed.\", \"The transaction has not reached SUCCESS.\", \"The settlement file may contain errors or inconsistencies.\"], \"recommendedActions\": [\"Compare the gateway settlement report with the transaction history.\", \"Check the transaction status in the gateway's system.\", \"Verify the settlement file for any errors or discrepancies.\", \"Ask the gateway which line in the settlement report is authoritative.\", \"Review the transaction history to ensure the transaction has reached SUCCESS.\"]}",
+      "answer": "{\"summary\": \"TXN-2026-0010 was recorded at 300.00 and settled at unknown.\", \"possibleCauses\": [\"The match status is PENDING_TRANSACTION. The settled amount cannot be confirmed.\", \"The transaction has not reached SUCCESS.\", \"The settlement file may contain errors or inconsistencies.\"], \"recommendedActions\": [\"Compare the gateway settlement report with the transaction history.\", \"Check the transaction status in the gateway's system.\", \"Verify the settlement file for any errors or discrepancies.\", \"Ask the gateway which line in the settlement report is authoritative.\", \"Review the transaction history to ensure the transaction has reached SUCCESS.\"]}"
+    },
+    {
+      "id": "recorded-amount-mismatch-answer",
+      "outcome": "ACCEPTED",
+      "rubricPassed": true,
+      "rubricFailures": [],
+      "groundingViolations": [],
+      "rejected": false,
+      "factContradictions": [],
+      "passed": true,
+      "modelMillis": 8442,
+      "modelAnswer": "{\"summary\": \"TXN-2026-0001 was recorded at 2500.00 and settled at 2499.00.\", \"possibleCauses\":[\"Settlement amount differs from the transaction amount\",\"A documented gateway fee may explain a difference of 1.00\",\"Gateway settlement report may not be accurate\",\"Transaction history may not be up-to-date\",\"Gateway settlement report may be incomplete\"], \"recommendedActions\":[\"Compare the gateway settlement report with the transaction history.\", \"Check the gateway settlement report for any documented fees.\", \"Verify the transaction history for any updates.\", \"Check the gateway settlement report for completeness.\", \"Contact the gateway to confirm which line is authoritative.\"] }",
+      "answer": "{\"summary\": \"TXN-2026-0001 was recorded at 2500.00 and settled at 2499.00.\", \"possibleCauses\":[\"Settlement amount differs from the transaction amount\",\"A documented gateway fee may explain a difference of 1.00\",\"Gateway settlement report may not be accurate\",\"Transaction history may not be up-to-date\",\"Gateway settlement report may be incomplete\"], \"recommendedActions\":[\"Compare the gateway settlement report with the transaction history.\", \"Check the gateway settlement report for any documented fees.\", \"Verify the transaction history for any updates.\", \"Check the gateway settlement report for completeness.\", \"Contact the gateway to confirm which line is authoritative.\"] }"
+    },
+    {
+      "id": "recorded-code-fence-answer",
+      "outcome": "ACCEPTED",
+      "rubricPassed": true,
+      "rubricFailures": [],
+      "groundingViolations": [],
+      "rejected": false,
+      "factContradictions": [],
+      "passed": true,
+      "modelMillis": 5913,
+      "modelAnswer": "{\"summary\": \"TXN-2026-0004 was recorded at 500.00 and settled at 499.00.\", \"possibleCauses\":[\"Settlement amount differs from the transaction amount\",\"Gateway settlement report not available\",\"Gateway settlement report not up-to-date\",\"Gateway settlement report not accurate\",\"Transaction history not available\",\"Transaction history not up-to-date\",\"Transaction history not accurate\"], \"recommendedActions\":[\"Compare the gateway settlement report with the transaction history.\"]}",
+      "answer": "{\"summary\": \"TXN-2026-0004 was recorded at 500.00 and settled at 499.00.\", \"possibleCauses\":[\"Settlement amount differs from the transaction amount\",\"Gateway settlement report not available\",\"Gateway settlement report not up-to-date\",\"Gateway settlement report not accurate\",\"Transaction history not available\",\"Transaction history not up-to-date\",\"Transaction history not accurate\"], \"recommendedActions\":[\"Compare the gateway settlement report with the transaction history.\"]}"
+    }
+  ],
+  "runs": [
+    {
+      "date": "2026-12-13",
+      "passed": 10,
+      "groundingViolations": 0,
+      "rejectedAnswers": 0
+    }
+  ],
+  "notes": "Single live run of prompt v3 over corpus 2026-12-12.6 on 2026-12-13. 10/12 content-rubric cases passed, 0 grounding violations and 0 rejected answers. The two misses are the duplicate and pending summaries, which state only the reference and the amounts and leave out the state in any accepted wording. modelMillisTotal is the sum of 12 /api/chat calls; this is model latency, not investigation-endpoint latency."
+}

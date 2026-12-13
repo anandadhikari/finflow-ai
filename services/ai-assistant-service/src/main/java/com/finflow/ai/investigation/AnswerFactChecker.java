@@ -3,8 +3,12 @@ package com.finflow.ai.investigation;
 import com.finflow.ai.facts.ExceptionFacts;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Deterministic guard against an answer that contradicts the verified facts.
@@ -14,8 +18,9 @@ import java.util.Locale;
  * so the summary is checked against the facts and an answer with a contradiction is discarded. The caller then uses
  * the deterministic fallback, which states the recorded facts.
  *
- * <p>Only declarative claims in the summary are checked. Causes and actions are hypotheses or instructions, so a
- * sentence such as "check whether the settled amount is missing" is not a statement about the record.
+      * <p>Only declarative claims in the summary are checked. Causes and actions are hypotheses or instructions, so a
+ * sentence such as "check whether the settled amount is missing" is not a statement about the record. Every money
+ * value in the summary must be the expected amount, the settled amount or their absolute difference.
  */
 public final class AnswerFactChecker {
 
@@ -24,6 +29,8 @@ public final class AnswerFactChecker {
             List.of("expected amount", "transaction amount", "recorded amount");
     private static final List<String> ABSENCE_TERMS =
             List.of("not recorded", "not available", "not found", "unknown", "missing", "not provided");
+    private static final Pattern MONEY =
+            Pattern.compile("(?<![\\w.,])\\d+(?:,\\d{3})*\\.\\d{2}(?!\\w|\\.\\d)");
 
     private AnswerFactChecker() {
     }
@@ -47,7 +54,45 @@ public final class AnswerFactChecker {
                         + facts.expectedAmount().toPlainString());
             }
         }
+
+        Set<String> allowed = allowedAmounts(facts);
+        if (!allowed.isEmpty()) {
+            for (String amount : moneyTokens(summary)) {
+                if (!allowed.contains(amount)) {
+                    contradictions.add("the summary states the amount " + amount
+                            + ", which is not one of the recorded amounts " + allowed);
+                }
+            }
+        }
         return new Result(contradictions.isEmpty(), List.copyOf(contradictions));
+    }
+
+    /** The facts and the one number the model may derive: the absolute difference between the two amounts. */
+    private static Set<String> allowedAmounts(ExceptionFacts facts) {
+        Set<String> allowed = new LinkedHashSet<>();
+        if (facts.expectedAmount() != null) {
+            allowed.add(facts.expectedAmount().toPlainString());
+        }
+        if (facts.actualAmount() != null) {
+            allowed.add(facts.actualAmount().toPlainString());
+        }
+        if (facts.expectedAmount() != null && facts.actualAmount() != null) {
+            allowed.add(facts.expectedAmount().subtract(facts.actualAmount()).abs().toPlainString());
+        }
+        return allowed;
+    }
+
+    private static Set<String> moneyTokens(String text) {
+        Set<String> tokens = new LinkedHashSet<>();
+        Matcher matcher = MONEY.matcher(text);
+        while (matcher.find()) {
+            tokens.add(normalise(matcher.group()));
+        }
+        return tokens;
+    }
+
+    private static String normalise(String amount) {
+        return amount.replace(",", "");
     }
 
     private static boolean containsAny(String sentence, List<String> terms) {
