@@ -537,9 +537,10 @@ Prometheus metrics (Spring Actuator/Micrometer), Grafana dashboards, OpenTelemet
       Prometheus (scraping the five services through `host.docker.internal`), Grafana with a provisioned datasource
       and a `FinFlow services` dashboard (request rate, p95 latency, 5xx rate, JVM heap, Kafka consumer lag), and an
       OpenTelemetry collector that receives OTLP and logs spans locally. HTTP server spans are automatic, the three
-      publishing services create a span per Kafka send with W3C headers, and sampling/export are properties. Consumer
-      spans are not created yet (custom listener factories) and are recorded as an open question. Covered by tests
-      asserting the metrics endpoint and its `application` tag. See ADR 0009.
+      publishing services create a span per Kafka send with W3C headers, and sampling/export are properties. Every
+      consumer's listener container factory sets the `ObservationRegistry`, so consumer spans are created; an
+      inspected producer → broker → consumer trace in the collector is still open (see the known blockers). Covered
+      by tests asserting the metrics endpoint and its `application` tag. See ADR 0009.
 - [x] 12. Dockerize services and deploy to Kubernetes
       `infrastructure/docker/service.Dockerfile` builds any of the five services from the repository root
       (`--build-arg SERVICE=<module>`); every container listens on `SERVER_PORT=8080` and keeps the documented host
@@ -836,10 +837,11 @@ _Agents: list unresolved questions here instead of silently guessing._
   because `vector(768)` is fixed.
 - AI answer quality — **harness implemented (ADR 0025)**. A versioned corpus and `InvestigationEvaluationTest`
   check the parser contract, required facts/actions, forbidden text and grounding of every amount, reference and
-  status in CI; the measured result is `10/10 rubric cases passed` on corpus `2026-12-12`. That result is not an
-  accuracy score: the answers are constructed fixtures. A live-model run is a recording run
-  (`FINFLOW_EVAL_LIVE=true`, report in `target/ai-eval/`), and no live-model accuracy has been measured, so none
-  is claimed. See `docs/evaluation/README.md`.
+  status in CI; the measured result is `10/10 rubric cases passed` on corpus `2026-12-12.3`. That result is not an
+  accuracy score: the answers are constructed fixtures. The first live prompt-v3 run passed 4/10 and left out the
+  reference and amounts; after the prompt was tightened the live run passed 8/10 with 0 grounding violations,
+  with every summary naming the reference and both amounts. No live-model accuracy has been measured, so none is
+  claimed. See `docs/evaluation/README.md`.
 - Authentication is HS256 with a **shared secret**, so any service holding `JWT_SECRET` could mint an ADMIN
   token. Production would use RS256 (private key only in the issuer) or an external IdP. See ADR 0007.
 - No refresh tokens and no revocation: a token is valid until it expires (`JWT_TTL`, one hour by default).
