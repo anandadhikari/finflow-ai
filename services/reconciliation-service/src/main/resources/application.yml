@@ -46,6 +46,9 @@ finflow:
     send-timeout-ms: ${OUTBOX_SEND_TIMEOUT_MS:5000}
     # Bounded retries: the attempt that reaches this budget marks the row terminal FAILED.
     max-publish-attempts: ${OUTBOX_MAX_PUBLISH_ATTEMPTS:100}
+    # Published rows are deleted after this period; PENDING and FAILED rows are kept.
+    retention: ${OUTBOX_RETENTION:P7D}
+    retention-interval-ms: ${OUTBOX_RETENTION_INTERVAL_MS:3600000}
   settlement:
     max-records: ${SETTLEMENT_MAX_RECORDS:10000}
 

@@ -3,10 +3,12 @@ package com.finflow.notification.event;
 import com.finflow.common.events.EventTypes;
 import com.finflow.common.events.KafkaTopics;
 import com.finflow.common.events.NotificationReceiptPayload;
-import com.finflow.common.events.TraceContext;
 import com.finflow.notification.entity.NotificationEntity;
 import com.finflow.notification.outbox.OutboxMessage;
 import com.finflow.notification.outbox.OutboxWriter;
+import com.finflow.observability.TraceContexts;
+import io.micrometer.tracing.Tracer;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
@@ -16,9 +18,11 @@ import java.time.Instant;
 public class NotificationEventPublisher {
 
     private final OutboxWriter outboxWriter;
+    private final Tracer tracer;
 
-    public NotificationEventPublisher(OutboxWriter outboxWriter) {
+    public NotificationEventPublisher(OutboxWriter outboxWriter, ObjectProvider<Tracer> tracers) {
         this.outboxWriter = outboxWriter;
+        this.tracer = tracers.getIfAvailable(() -> Tracer.NOOP);
     }
 
     public void sent(NotificationEntity notification, Instant occurredAt) {
@@ -50,7 +54,7 @@ public class NotificationEventPublisher {
                                 notification.getAttempts(),
                                 deliveredAt,
                                 failureReason)),
-                TraceContext.random(),
+                TraceContexts.currentOrDefault(tracer),
                 occurredAt);
     }
 }

@@ -10,7 +10,10 @@ import com.finflow.payment.entity.PaymentStatus;
 import com.finflow.payment.exception.PaymentNotFoundException;
 import com.finflow.payment.mapper.PaymentMapper;
 import com.finflow.payment.repository.PaymentAttemptRepository;
+import com.finflow.observability.TraceContexts;
 import com.finflow.payment.repository.PaymentRepository;
+import io.micrometer.tracing.Tracer;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,17 +27,20 @@ public class PaymentService {
     private final PaymentStateWriter stateWriter;
     private final PaymentProcessor processor;
     private final PaymentMapper mapper;
+    private final Tracer tracer;
 
     public PaymentService(PaymentRepository repository,
                           PaymentAttemptRepository attempts,
                           PaymentStateWriter stateWriter,
                           PaymentProcessor processor,
-                          PaymentMapper mapper) {
+                          PaymentMapper mapper,
+                          ObjectProvider<Tracer> tracers) {
         this.repository = repository;
         this.attempts = attempts;
         this.stateWriter = stateWriter;
         this.processor = processor;
         this.mapper = mapper;
+        this.tracer = tracers.getIfAvailable(() -> Tracer.NOOP);
     }
 
     @Transactional(readOnly = true)
@@ -55,19 +61,23 @@ public class PaymentService {
                 request.customerId(),
                 request.amount(),
                 request.currency());
-        PaymentEntity payment = stateWriter.ensurePayment(intent, TraceContext.random());
+        PaymentEntity payment = stateWriter.ensurePayment(intent, trace());
         if (payment.getStatus() != PaymentStatus.PENDING) {
             return mapper.toResponse(payment);
         }
-        return mapper.toResponse(processor.charge(payment, TraceContext.random()));
+        return mapper.toResponse(processor.charge(payment, trace()));
     }
 
     public PaymentResponse retry(UUID id) {
         PaymentEntity payment = stateWriter.prepareRetry(id);
-        return mapper.toResponse(processor.charge(payment, TraceContext.random()));
+        return mapper.toResponse(processor.charge(payment, trace()));
     }
 
     public PaymentResponse webhook(PaymentWebhookRequest callback) {
-        return mapper.toResponse(stateWriter.settleFromWebhook(callback, TraceContext.random()));
+        return mapper.toResponse(stateWriter.settleFromWebhook(callback, trace()));
+    }
+
+    private TraceContext trace() {
+        return TraceContexts.currentOrDefault(tracer);
     }
 }

@@ -36,7 +36,6 @@ Four follow-ups came out of the trace inspection and the live-model evaluation:
   publisher span is a child of the request span, not a sibling.
 - The monitor only observes. An alert rule on `finflow.transaction.stuck` is the next step and is not configured
   by this change.
-- Retention is implemented in the Transaction Service first; the other three publishers still grow and need the
-  same job.
+- Retention is implemented in all four publishers (transaction, payment, reconciliation, notification).
 - The number of scenarios covered by the corpus changes only through a corpus version bump, never by editing an
   old version.

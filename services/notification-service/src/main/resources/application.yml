@@ -41,6 +41,9 @@ finflow:
     batch-size: ${OUTBOX_BATCH_SIZE:50}
     send-timeout-ms: ${OUTBOX_SEND_TIMEOUT_MS:5000}
     max-publish-attempts: ${OUTBOX_MAX_PUBLISH_ATTEMPTS:100}
+    # Published receipt rows are deleted after this period; PENDING and FAILED rows are kept.
+    retention: ${OUTBOX_RETENTION:P7D}
+    retention-interval-ms: ${OUTBOX_RETENTION_INTERVAL_MS:3600000}
   notification:
     recipient: ${NOTIFICATION_RECIPIENT:ops@finflow.local}
     channel: ${NOTIFICATION_CHANNEL:WEBHOOK}

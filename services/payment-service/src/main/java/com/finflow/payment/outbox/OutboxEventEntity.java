@@ -167,6 +167,14 @@ public class OutboxEventEntity {
         return lastError;
     }
 
+    public String getTraceId() {
+        return traceId;
+    }
+
+    public String getSpanId() {
+        return spanId;
+    }
+
     public Instant getCreatedAt() {
         return createdAt;
     }

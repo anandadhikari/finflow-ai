@@ -3,8 +3,11 @@ package com.finflow.reconciliation.outbox;
 import com.finflow.common.events.DomainEventMapper;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.tracing.Span;
+import io.micrometer.tracing.Tracer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Component;
@@ -34,11 +37,13 @@ public class OutboxBatchPublisher {
     private final long sendTimeoutMs;
     private final int maxPublishAttempts;
     private final Counter failedRows;
+    private final Tracer tracer;
 
     public OutboxBatchPublisher(OutboxEventRepository repository,
                                 KafkaTemplate<String, String> kafkaTemplate,
                                 Clock clock,
                                 MeterRegistry meterRegistry,
+                                ObjectProvider<Tracer> tracers,
                                 @Value("${finflow.outbox.batch-size:50}") int batchSize,
                                 @Value("${finflow.outbox.send-timeout-ms:5000}") long sendTimeoutMs,
                                 @Value("${finflow.outbox.max-publish-attempts:100}") int maxPublishAttempts) {
@@ -48,6 +53,7 @@ public class OutboxBatchPublisher {
         this.batchSize = batchSize;
         this.sendTimeoutMs = sendTimeoutMs;
         this.maxPublishAttempts = Math.max(1, maxPublishAttempts);
+        this.tracer = tracers.getIfAvailable(() -> Tracer.NOOP);
         this.failedRows = Counter.builder("finflow.outbox.failed")
                 .description("Outbox rows that exhausted their publish attempts and became terminal")
                 .register(meterRegistry);
@@ -63,8 +69,20 @@ public class OutboxBatchPublisher {
         for (OutboxEventEntity row : pending) {
             try {
                 String json = DomainEventMapper.write(row.toDomainEvent());
-                kafkaTemplate.send(row.getTopic(), row.getPartitionKey(), json)
-                        .get(sendTimeoutMs, TimeUnit.MILLISECONDS);
+                Span span = tracer.spanBuilder()
+                        .setParent(tracer.traceContextBuilder()
+                                .traceId(row.getTraceId())
+                                .spanId(row.getSpanId())
+                                .sampled(true)
+                                .build())
+                        .name("outbox.publish " + row.getEventType())
+                        .start();
+                try (Tracer.SpanInScope ignored = tracer.withSpan(span)) {
+                    kafkaTemplate.send(row.getTopic(), row.getPartitionKey(), json)
+                            .get(sendTimeoutMs, TimeUnit.MILLISECONDS);
+                } finally {
+                    span.end();
+                }
                 row.markPublished(Instant.now(clock));
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();

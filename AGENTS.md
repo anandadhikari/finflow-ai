@@ -694,8 +694,11 @@ bound to `validate`) now makes `mvn verify` and CI fail on a star, duplicate or 
 nine unused imports. See ADR 0027. One live run over corpus `2026-12-12.6` passed 10/12 with 0 grounding violations
 and 0 rejected answers (`docs/evaluation/reports/2026-12-13-llama3.2-prompt-v3-corpus-6.json`). The same run
 recorded the first model latency: 12 `/api/chat` calls, 89.4 s total, 4.1 s minimum, 7.4 s median, 14.7 s maximum.
-That is model-call time; the investigation endpoint latency is still unmeasured. The consumer broker-drop test was
-not written.
+That is model-call time; the investigation endpoint latency is still unmeasured. `TraceContexts` in
+`common/observability` now supplies the current trace to all four producers and `OutboxRetentionJob` runs in all
+four, so `PUBLISHED` rows in every service expire after `P7D`. `BrokerDropRecoveryIntegrationTest` in the
+notification service pauses the Kafka container while the listeners start, confirms that nothing is consumed, and
+requires the event to be processed exactly once after the broker returns.
 
 ### Decision log
 _Record key decisions here and as ADRs in `docs/decisions/`._

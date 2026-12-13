@@ -21,8 +21,11 @@ import com.finflow.reconciliation.repository.ReconciliationExceptionRepository;
 import com.finflow.reconciliation.repository.ReconciliationResultRepository;
 import com.finflow.reconciliation.repository.SettlementBatchRepository;
 import com.finflow.reconciliation.repository.SettlementRecordRepository;
+import com.finflow.observability.TraceContexts;
+import io.micrometer.tracing.Tracer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -57,6 +60,7 @@ public class ReconciliationRunner {
     private final SettlementMatcher matcher;
     private final ReconciliationQueryService queryService;
     private final ReconciliationEventPublisher eventPublisher;
+    private final Tracer tracer;
     private final Clock clock;
 
     public ReconciliationRunner(SettlementBatchRepository batches,
@@ -67,6 +71,7 @@ public class ReconciliationRunner {
                                 SettlementMatcher matcher,
                                 ReconciliationQueryService queryService,
                                 ReconciliationEventPublisher eventPublisher,
+                                ObjectProvider<Tracer> tracers,
                                 Clock clock) {
         this.batches = batches;
         this.records = records;
@@ -76,6 +81,7 @@ public class ReconciliationRunner {
         this.matcher = matcher;
         this.queryService = queryService;
         this.eventPublisher = eventPublisher;
+        this.tracer = tracers.getIfAvailable(() -> Tracer.NOOP);
         this.clock = clock;
     }
 
@@ -117,7 +123,7 @@ public class ReconciliationRunner {
         batch.complete(settlementRecords.size(), matched, now);
         batches.saveAndFlush(batch);
 
-        TraceContext trace = TraceContext.random();
+        TraceContext trace = TraceContexts.currentOrDefault(tracer);
         publishExceptionEvents(exceptionRows, resultRows, batch, trace, now);
         eventPublisher.batchCompleted(batch, exceptionRows.size(), trace, now);
 

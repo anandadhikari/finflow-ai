@@ -135,6 +135,18 @@ public class OutboxEventEntity {
         return status;
     }
 
+    public String getTraceId() {
+        return traceId;
+    }
+
+    public String getSpanId() {
+        return spanId;
+    }
+
+    public Instant getPublishedAt() {
+        return publishedAt;
+    }
+
     public int getAttempts() {
         return attempts;
     }
