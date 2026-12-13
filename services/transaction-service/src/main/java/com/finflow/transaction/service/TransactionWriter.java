@@ -1,6 +1,5 @@
 package com.finflow.transaction.service;
 
-import com.finflow.common.events.TraceContext;
 import com.finflow.transaction.dto.CreateTransactionRequest;
 import com.finflow.transaction.entity.IdempotencyKeyEntity;
 import com.finflow.transaction.entity.TransactionEntity;
@@ -31,15 +30,18 @@ public class TransactionWriter {
     private final TransactionRepository repository;
     private final IdempotencyKeyRepository idempotencyKeys;
     private final TransactionEventPublisher eventPublisher;
+    private final TraceProvider traceProvider;
     private final Duration ttl;
 
     public TransactionWriter(TransactionRepository repository,
                              IdempotencyKeyRepository idempotencyKeys,
                              TransactionEventPublisher eventPublisher,
+                             TraceProvider traceProvider,
                              @Value("${finflow.idempotency.ttl:PT24H}") Duration ttl) {
         this.repository = repository;
         this.idempotencyKeys = idempotencyKeys;
         this.eventPublisher = eventPublisher;
+        this.traceProvider = traceProvider;
         this.ttl = ttl;
     }
 
@@ -68,7 +70,7 @@ public class TransactionWriter {
                 stored.getId(),
                 now,
                 now.plus(ttl)));
-        eventPublisher.transactionCreated(stored, now, TraceContext.random());
+        eventPublisher.transactionCreated(stored, now, traceProvider.current());
         return stored;
     }
 

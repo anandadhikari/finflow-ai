@@ -4,6 +4,7 @@ import com.finflow.common.events.DomainEvent;
 import com.finflow.common.events.DomainEventMapper;
 import com.finflow.common.events.EventTypes;
 import com.finflow.common.events.PaymentEventPayload;
+import com.finflow.transaction.service.SettlementMetrics;
 import com.finflow.transaction.entity.TransactionEntity;
 import com.finflow.transaction.entity.TransactionStatus;
 import com.finflow.transaction.repository.TransactionRepository;
@@ -37,17 +38,20 @@ public class TransactionSagaHandler {
     private final TransactionRepository repository;
     private final ProcessedEventRepository processedEvents;
     private final TransactionEventPublisher eventPublisher;
+    private final SettlementMetrics settlementMetrics;
     private final Clock clock;
     private final String consumerGroup;
 
     public TransactionSagaHandler(TransactionRepository repository,
                                   ProcessedEventRepository processedEvents,
                                   TransactionEventPublisher eventPublisher,
+                                  SettlementMetrics settlementMetrics,
                                   Clock clock,
                                   @Value("${finflow.kafka.consumer-group}") String consumerGroup) {
         this.repository = repository;
         this.processedEvents = processedEvents;
         this.eventPublisher = eventPublisher;
+        this.settlementMetrics = settlementMetrics;
         this.clock = clock;
         this.consumerGroup = consumerGroup;
     }
@@ -100,6 +104,7 @@ public class TransactionSagaHandler {
         if (transaction.transitionTo(target, now)) {
             repository.saveAndFlush(transaction);
             eventPublisher.statusChanged(transaction, target, now, event.trace());
+            settlementMetrics.record(target, java.time.Duration.between(transaction.getCreatedAt(), now));
             log.info("Transaction {} moved to {} after {}", transactionId, target, event.eventType());
         }
         markProcessed(event);

@@ -66,12 +66,15 @@ class TransactionServiceTest {
     @Mock
     private IdempotencyKeyRepository idempotencyKeyRepository;
 
+    @Mock
+    private TraceProvider traceProvider;
+
     private TransactionService service;
 
     @BeforeEach
     void setUp() {
         service = new TransactionService(repository, idempotencyKeyRepository, writer, new TransactionMapper(), eventPublisher,
-                outboxRepository, Clock.fixed(NOW, ZoneOffset.UTC));
+                traceProvider, outboxRepository, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     @Test

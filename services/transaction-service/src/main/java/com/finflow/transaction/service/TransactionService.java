@@ -40,6 +40,7 @@ public class TransactionService {
     private final TransactionWriter writer;
     private final TransactionMapper mapper;
     private final TransactionEventPublisher eventPublisher;
+    private final TraceProvider traceProvider;
     private final OutboxEventRepository outboxRepository;
     private final Clock clock;
 
@@ -48,6 +49,7 @@ public class TransactionService {
                               TransactionWriter writer,
                               TransactionMapper mapper,
                               TransactionEventPublisher eventPublisher,
+                              TraceProvider traceProvider,
                               OutboxEventRepository outboxRepository,
                               Clock clock) {
         this.repository = repository;
@@ -55,6 +57,7 @@ public class TransactionService {
         this.writer = writer;
         this.mapper = mapper;
         this.eventPublisher = eventPublisher;
+        this.traceProvider = traceProvider;
         this.outboxRepository = outboxRepository;
         this.clock = clock;
     }
@@ -113,7 +116,7 @@ public class TransactionService {
         Instant now = Instant.now(clock);
         entity.cancel(now);
         TransactionEntity stored = repository.saveAndFlush(entity);
-        eventPublisher.transactionCancelled(stored, now, TraceContext.random());
+        eventPublisher.transactionCancelled(stored, now, traceProvider.current());
         return mapper.toResponse(stored);
     }
 
@@ -127,7 +130,7 @@ public class TransactionService {
         Instant now = Instant.now(clock);
         entity.refund(now);
         TransactionEntity stored = repository.saveAndFlush(entity);
-        TraceContext trace = TraceContext.random();
+        TraceContext trace = traceProvider.current();
         eventPublisher.transactionCancelled(stored, now, trace);
         eventPublisher.refundRequested(stored, now, trace);
         return mapper.toResponse(stored);
