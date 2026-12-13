@@ -49,9 +49,6 @@ public class InvestigationService {
 
     private static final Logger log = LoggerFactory.getLogger(InvestigationService.class);
     private static final String FALLBACK_MODEL = "fallback";
-    private static final int MAX_HITS_IN_PROMPT = 5;
-    private static final int MAX_CHARS_PER_EXCERPT = 1200;
-    private static final int MAX_CHARS_PER_STORED_EXCERPT = 400;
 
     private final ExceptionFactsProvider factsProvider;
     private final KnowledgeSearchService searchService;
@@ -129,7 +126,10 @@ public class InvestigationService {
                 "vector retrieval")
                 .orElseGet(List::of);
 
-        String systemPrompt = prompts.systemPrompt(factsBlock(facts), contextBlock(hits));
+        String systemPrompt = prompts.systemPrompt(
+                InvestigationPromptInputs.factsBlock(facts),
+                InvestigationPromptInputs.contextBlock(
+                        hits.stream().map(InvestigationPromptInputs.Excerpt::of).toList()));
         Optional<ParsedAnswer> generated = bounded(
                 () -> answerGenerator.generate(systemPrompt, prompts.userPrompt(request.question())),
                 properties.chatTimeout(),
@@ -141,7 +141,7 @@ public class InvestigationService {
         List<String> sources = hits.stream()
                 .map(SearchHit::documentName)
                 .distinct()
-                .limit(MAX_HITS_IN_PROMPT)
+                .limit(InvestigationPromptInputs.MAX_HITS_IN_PROMPT)
                 .toList();
 
         StoredInvestigation stored = new StoredInvestigation(
@@ -191,55 +191,13 @@ public class InvestigationService {
         }
     }
 
-    private static String factsBlock(ExceptionFacts facts) {
-        return """
-                exception id: %s
-                transaction reference: %s
-                match status: %s
-                expected amount: %s
-                settled amount: %s
-                recorded mismatch reason: %s
-                severity: %s
-                exception status: %s
-                batch: %s
-                raised at: %s
-                """.formatted(
-                facts.id(),
-                text(facts.transactionReference()),
-                text(facts.matchStatus()),
-                money(facts.expectedAmount()),
-                money(facts.actualAmount()),
-                text(facts.mismatchReason()),
-                text(facts.severity()),
-                text(facts.status()),
-                facts.batchId() == null ? "unknown" : facts.batchId().toString(),
-                facts.createdAt() == null ? "unknown" : facts.createdAt().toString());
-    }
-
-    private static String contextBlock(List<SearchHit> hits) {
-        if (hits.isEmpty()) {
-            return "(no documentation was retrieved)";
-        }
-        StringBuilder block = new StringBuilder();
-        for (int index = 0; index < hits.size() && index < MAX_HITS_IN_PROMPT; index++) {
-            SearchHit hit = hits.get(index);
-            if (index > 0) {
-                block.append('\n');
-            }
-            block.append('[').append(index + 1).append("] ")
-                    .append(hit.documentName()).append(" (").append(hit.documentType()).append(")\n")
-                    .append(truncate(hit.chunkContent(), MAX_CHARS_PER_EXCERPT))
-                    .append('\n');
-        }
-        return block.toString().strip();
-    }
-
     private static List<String> contextLines(List<SearchHit> hits) {
         return hits.stream()
-                .limit(MAX_HITS_IN_PROMPT)
+                .limit(InvestigationPromptInputs.MAX_HITS_IN_PROMPT)
                 .map(hit -> "%s [similarity %.3f]: %s".formatted(
                         hit.documentName(), hit.similarity(),
-                        truncate(hit.chunkContent(), MAX_CHARS_PER_STORED_EXCERPT)))
+                        InvestigationPromptInputs.truncate(
+                                hit.chunkContent(), InvestigationPromptInputs.MAX_CHARS_PER_STORED_EXCERPT)))
                 .toList();
     }
 
@@ -266,21 +224,6 @@ public class InvestigationService {
         } catch (NoSuchAlgorithmException unavailable) {
             throw new IllegalStateException("SHA-256 must be available on this JVM", unavailable);
         }
-    }
-
-    private static String truncate(String value, int max) {
-        if (value == null) {
-            return "";
-        }
-        return value.length() <= max ? value : value.substring(0, max) + "…";
-    }
-
-    private static String text(String value) {
-        return value == null || value.isBlank() ? "unknown" : value;
-    }
-
-    private static String money(java.math.BigDecimal amount) {
-        return amount == null ? "unknown" : amount.toPlainString();
     }
 
     private static InvestigationResponse toResponse(StoredInvestigation stored) {

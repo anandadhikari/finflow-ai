@@ -27,6 +27,8 @@ spring:
         options:
           model: ${AI_CHAT_MODEL:llama3.2}
           temperature: 0.1
+          # The investigation prompt requires a single JSON object; JSON mode makes the model honour it.
+          format: json
       embedding:
         options:
           model: ${AI_EMBEDDING_MODEL:nomic-embed-text}

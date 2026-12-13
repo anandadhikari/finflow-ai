@@ -8,13 +8,14 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Versioned prompt template ({@code prompts/investigation-v1.st}). The template lives in resources so changing
- * the wording is a reviewable change, not a code edit inside a string literal.
+ * Versioned prompt template ({@code prompts/investigation-v3.st}). The template lives in resources so changing
+ * the wording is a reviewable change, not a code edit inside a string literal. Earlier versions stay in the same
+ * folder so the evaluation corpus can name the exact template it targets.
  */
 @Component
 public class InvestigationPrompts {
 
-    private static final String TEMPLATE_PATH = "prompts/investigation-v1.st";
+    private static final String TEMPLATE_PATH = "prompts/investigation-v3.st";
     private static final String TEMPLATE = load();
 
     public String systemPrompt(String factsBlock, String contextBlock) {
