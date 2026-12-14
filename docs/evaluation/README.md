@@ -135,6 +135,41 @@ contradictions. Neither of the two recorded runs produced such an answer, so the
 is proven by `AnswerFactCheckerTest` and the integration test
 `fallsBackWhenTheModelSaysARecordedAmountIsNotRecorded`. This is a recorded result, not an accuracy percentage.
 
+## The labelled question and answer set
+
+`services/ai-assistant-service/src/test/resources/evaluation/labelled-qa.json` holds a second, smaller set: ten
+cases with verified facts, a **reference answer** and the points that answer must state. Unlike the corpus, the
+reference answer is written out, so a model answer can be scored on how much of it the model states:
+
+```
+points stated / points in the set = point agreement
+```
+
+`LabelledAnswerEvaluationTest` checks the labels offline before any model runs: every reference answer must parse,
+state every point and invent no amount, reference or status, and a vague answer must fail the same check. That
+test runs in CI with the rest of the module's tests. With `FINFLOW_EVAL_LIVE=true` the same test sends the
+ten questions to a local model and writes `target/ai-eval/labelled-report.json`.
+
+**The reference answers are a draft that Buffy wrote from the facts; the owner has not reviewed them.** So a
+score from this set is agreement with a draft label set, not a certified accuracy number. Review the reference
+answers, correct them, and bump `version` before quoting any figure from it as accuracy.
+
+Measured on 2026-12-14 with llama3.2 through Ollama, label set `2026-12-14.1`,
+`reports/2026-12-14-labelled-qa-10.json`:
+
+| Run | Cases stating every point | Points stated | Grounding violations | Timed out |
+|---|---|---|---|---|
+| 120 s timeout | 2/10 | 18/30 (60.0%) | 0 | 2 |
+| 300 s timeout | 3/10 | 21/30 (70.0%) | 0 | 1 |
+
+What the misses are: every answer names the transaction reference and both amounts and invents nothing, but
+none of the ten states the duplicate or the pending condition in any accepted wording. That is the same two
+wording misses the corpus records. One case, `amount-mismatch-small` ("How far apart are the two amounts?"),
+timed out in both runs while every other case answered in 4 to 10 s; it is recorded as a miss, because a timeout
+is what an operator would see as the deterministic fallback.
+
+The measured model-call time in the second run was 364.7 s for ten calls, one of which was a 300 s timeout.
+
 ## What stays open
 
 These items are still open, and these were the reasons checked on 2026-12-13:
@@ -144,6 +179,8 @@ These items are still open, and these were the reasons checked on 2026-12-13:
 | Broker-drop / chaos test on Kubernetes | Open | Needs a running cluster. The `minikube` binary is not installed on this machine. The Compose equivalent (`BrokerDropRecoveryIntegrationTest`) passes. |
 | Live canary exercise | Open | Same: the canary manifests are parsed but not applied, because no cluster is available. |
 | ~~AI latency measurement~~ | Closed | Measured on 2026-12-14: median 13.88 s end to end over nine calls through the gateway, one cold-start fallback. `docs/performance/ai-2026-12-14.md`. |
+| Owner review of the labelled answers | Open | The ten reference answers in `labelled-qa.json` are a draft. Until the owner corrects them, the set measures agreement with a draft, not accuracy. |
+| Accept the labelled set as accuracy evidence | Open | Needs the owner's decision: accept these reference answers, or supply a labelled set from the business. |
 
 A previous note said the checks were blocked by only about 1.4 GB of free space on `C:`. That is no longer true:
 `C:` had about 160 GB free on 2026-12-13. Free space is not the current blocker. The blockers above are the

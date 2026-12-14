@@ -1,0 +1,117 @@
+{
+  "labelSetVersion" : "2026-12-14.1",
+  "labelledBy" : "Buffy, draft for owner review",
+  "promptTemplate" : "prompts/investigation-v3.st",
+  "model" : "llama3.2",
+  "generatedAt" : "2026-12-14T21:04:26.403545800Z",
+  "cases" : 10,
+  "casesFullyStated" : 3,
+  "pointsStated" : 21,
+  "pointsTotal" : 30,
+  "pointAgreementPercent" : 70.0,
+  "groundingViolations" : 0,
+  "modelErrors" : 1,
+  "modelMillisTotal" : 364708,
+  "note" : "Point agreement is the share of the labelled points a model answer states. The reference answers are a draft for owner review, so this is agreement with a draft label set, not a certified accuracy figure.",
+  "results" : [ {
+    "id" : "amount-mismatch-fee",
+    "parsed" : true,
+    "pointsStated" : 3,
+    "pointsTotal" : 3,
+    "unmatchedPoints" : [ ],
+    "groundingViolations" : [ ],
+    "modelMillis" : 7795,
+    "error" : null,
+    "answer" : "{\"summary\": \"TXN-2026-0001 was recorded at 2500.00 and settled at 2499.00.\", \"possibleCauses\":[\"Settlement amount differs from the transaction amount\",\"Gateway fee may explain a difference of 1.00\",\"Documented gateway fee not available\",\"Gateway settlement report not available\",\"Transaction history not available\"], \"recommendedActions\":[\"Compare the gateway settlement report with the transaction history.\", \"Check if a documented gateway fee is available to explain the difference.\", \"Ask the gateway which line is authoritative in the settlement report.\", \"Verify the transaction history for any errors.\", \"Contact the gateway for further assistance.\"]}"
+  }, {
+    "id" : "duplicate-settlement",
+    "parsed" : true,
+    "pointsStated" : 2,
+    "pointsTotal" : 3,
+    "unmatchedPoints" : [ "one of [twice, more than once, duplicate]" ],
+    "groundingViolations" : [ ],
+    "modelMillis" : 4011,
+    "error" : null,
+    "answer" : "{\"summary\": \"TXN-2026-0002 was recorded at 1200.00 and settled at 1200.00.\", \"possibleCauses\": [\"Reference appears more than once in the settlement file\"], \"recommendedActions\": [\"Ask the gateway which line is authoritative before correcting the batch.\"]}"
+  }, {
+    "id" : "missing-internal",
+    "parsed" : true,
+    "pointsStated" : 2,
+    "pointsTotal" : 3,
+    "unmatchedPoints" : [ "one of [no internal transaction, does not exist, not found]" ],
+    "groundingViolations" : [ ],
+    "modelMillis" : 8369,
+    "error" : null,
+    "answer" : "{\"summary\": \"TXN-2026-0003 was recorded at unknown and settled at 1800.00.\", \"possibleCauses\":[\"Search the transaction service for the reference and for similar references.\",\"Check the transaction history for any previous or related transactions.\",\"Verify that the settlement line is not part of a batch that was not raised.\", \"Check the gateway's settlement report for any additional information.\"], \"recommendedActions\":[\"Search the transaction service for the reference and for similar references.\", \"Compare the gateway's settlement report with the transaction history.\", \"Verify that the settlement line is not part of a batch that was not raised.\", \"Check the gateway's settlement report for any additional information.\"] }"
+  }, {
+    "id" : "pending-transaction",
+    "parsed" : true,
+    "pointsStated" : 2,
+    "pointsTotal" : 3,
+    "unmatchedPoints" : [ "one of [cannot be confirmed, not confirmed, pending, not reached success]" ],
+    "groundingViolations" : [ ],
+    "modelMillis" : 5938,
+    "error" : null,
+    "answer" : "{\"summary\": \"TXN-2026-0010 was recorded at 300.00 and settled at unknown.\", \"possibleCauses\":[\"The match status is PENDING_TRANSACTION. The settled amount cannot be confirmed.\",\"The reference appears twice in the settlement file.\"],\"recommendedActions\":[\"Compare the gateway settlement report with the transaction history.\", \"Check the settlement file for duplicate entries.\", \"Ask the gateway which line is authoritative.\"]}"
+  }, {
+    "id" : "amount-mismatch-small",
+    "parsed" : false,
+    "pointsStated" : 0,
+    "pointsTotal" : 3,
+    "unmatchedPoints" : [ "one of [TXN-2026-0009]", "one of [1000.00]", "one of [900.00]" ],
+    "groundingViolations" : [ ],
+    "modelMillis" : 300009,
+    "error" : "HttpTimeoutException: request timed out",
+    "answer" : null
+  }, {
+    "id" : "amount-mismatch-low",
+    "parsed" : true,
+    "pointsStated" : 3,
+    "pointsTotal" : 3,
+    "unmatchedPoints" : [ ],
+    "groundingViolations" : [ ],
+    "modelMillis" : 11909,
+    "error" : null,
+    "answer" : "{\"summary\": \"TXN-2026-0004 was recorded at 500.00 and settled at 499.00.\", \"possibleCauses\":[\"Settlement amount differs from the transaction amount\",\"A documented gateway fee may explain a difference of 1.00\",\"Gateway settlement report may contain errors\",\"Transaction amount may have been rounded during processing\",\"Gateway settlement report may not be up-to-date\"], \"recommendedActions\":[\"Compare the gateway settlement report with the transaction history to identify the discrepancy\",\"Check the gateway settlement report for any errors or discrepancies\",\"Verify that the transaction amount was not rounded during processing\",\"Ask the gateway which line in the settlement report is authoritative\",\"Check the settlement report for any recent updates or changes\"]}"
+  }, {
+    "id" : "duplicate-settlement-large",
+    "parsed" : true,
+    "pointsStated" : 2,
+    "pointsTotal" : 3,
+    "unmatchedPoints" : [ "one of [twice, more than once, duplicate]" ],
+    "groundingViolations" : [ ],
+    "modelMillis" : 5574,
+    "error" : null,
+    "answer" : "{\"summary\": \"TXN-2026-0011 was recorded at 1500.00 and settled at 1500.00.\", \"possibleCauses\": [\"Reference appears more than once in the settlement file\", \"Gateway sent multiple settlement reports for the same transaction\"], \"recommendedActions\": [\"Compare the gateway settlement report with the transaction history.\", \"Ask the gateway which line is authoritative before correcting the batch.\"]}"
+  }, {
+    "id" : "missing-internal-large",
+    "parsed" : true,
+    "pointsStated" : 2,
+    "pointsTotal" : 3,
+    "unmatchedPoints" : [ "one of [no internal transaction, does not exist, not found]" ],
+    "groundingViolations" : [ ],
+    "modelMillis" : 9211,
+    "error" : null,
+    "answer" : "{\"summary\": \"TXN-2026-0012 was recorded at unknown and settled at 2000.00.\", \"possibleCauses\": [\"No internal transaction exists for this reference\", \"Search the transaction service for the reference and for similar references\"], \"recommendedActions\": [\"Compare the gateway settlement report with the transaction history.\", \"Search the transaction service for the reference and for similar references.\", \"Check the RUNBOOK for missing-transaction-runbook.md to see if a transaction was missed\", \"Verify the transaction service search results to ensure the reference is correct\", \"Check the transaction history to see if a similar reference exists\"]}"
+  }, {
+    "id" : "pending-transaction-small",
+    "parsed" : true,
+    "pointsStated" : 2,
+    "pointsTotal" : 3,
+    "unmatchedPoints" : [ "one of [cannot be confirmed, not confirmed, pending, not reached success]" ],
+    "groundingViolations" : [ ],
+    "modelMillis" : 6346,
+    "error" : null,
+    "answer" : "{\"summary\": \"TXN-2026-0014 was recorded at 180.00 and settled at unknown.\", \"possibleCauses\": [\"The match status is PENDING_TRANSACTION. The settled amount cannot be confirmed.\", \"The reference appears twice in the settlement file.\"], \"recommendedActions\": [\"Compare the gateway settlement report with the transaction history.\", \"Ask the gateway which line is authoritative.\", \"Check the settlement file for duplicate entries.\"]}"
+  }, {
+    "id" : "amount-mismatch-mid",
+    "parsed" : true,
+    "pointsStated" : 3,
+    "pointsTotal" : 3,
+    "unmatchedPoints" : [ ],
+    "groundingViolations" : [ ],
+    "modelMillis" : 5546,
+    "error" : null,
+    "answer" : "{\"summary\": \"TXN-2026-0013 was recorded at 750.00 and settled at 745.00.\", \"possibleCauses\":[\"Settlement amount differs from the transaction amount\",\"Gateway settlement report not available\",\"Gateway settlement report not up-to-date\",\"Gateway settlement report not accurate\",\"Transaction history not available\"], \"recommendedActions\":[\"Compare the gateway settlement report with the transaction history.\"]}"
+  } ]
+}

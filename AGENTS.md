@@ -746,6 +746,15 @@ answered `200` (`docs/operations/secrets.md`). Pausing PostgreSQL produced `503`
 A second latency set of 20 calls brings the AI endpoint sample to 29: median 14.15 s, p95 17.28 s, two cold-start
 fallbacks (`docs/performance/ai-2026-12-14.md`).
 
+**2026-12-14 — A labelled set for the AI answers:** the corpus holds one answer per case, so it can check the
+contract and the guard but cannot say how much of a correct answer a model states. A second set,
+`labelled-qa.json`, holds ten cases with a written reference answer and the points that answer must state;
+`LabelledAnswerEvaluationTest` proves the labels offline (every reference answer meets its own points; a vague answer
+fails all ten) and, with `FINFLOW_EVAL_LIVE=true`, reports point agreement. llama3.2 through Ollama stated 21 of
+30 points (70.0%) in 3 of 10 cases, with no invented number, reference or status, and one 300 s timeout recorded
+as a miss (`docs/evaluation/reports/2026-12-14-labelled-qa-10.json`). The reference answers are a draft written
+from the facts and are not reviewed yet, so the figure is agreement with a draft label set, not accuracy.
+
 ### Decision log
 _Record key decisions here and as ADRs in `docs/decisions/`._
 
