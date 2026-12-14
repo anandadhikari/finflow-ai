@@ -39,8 +39,8 @@ timer first.
 ## Rule tests
 
 `infrastructure/prometheus/tests/alerts_test.yml` feeds synthetic series through the real rules with `promtool test
-rules` and asserts which alerts fire and which stay silent. It covers the lag and dead-letter rules, including the
-quiet case below the threshold.
+rules` and asserts which alerts fire and which stay silent. All seven rules have a firing case and a quiet case:
+below the threshold, inside the `for:` window, or with a healthy instance next to the failing one.
 
 ```bash
 scripts/observability/check-alerts.sh     # promtool check rules + check config + test rules
@@ -76,7 +76,8 @@ docker compose --profile observability up -d prometheus alertmanager alert-sink
 
 ## What was verified
 
-- `promtool check rules`, `check config` and `test rules` pass; Prometheus serves all seven rules at `/api/v1/rules`.
+- `promtool check rules`, `check config` and `test rules` pass, with a fire-and-silent case for every one of the
+  seven rules; Prometheus serves all seven at `/api/v1/rules`.
 - The Kafka client metrics appear on a live scrape for all four consumers (`..._records_lag_max` at 0), and
   `finflow_kafka_deadletter_total` is present at 0 on transaction, payment, reconciliation and notification.
 - Real alerts that reached the sink:

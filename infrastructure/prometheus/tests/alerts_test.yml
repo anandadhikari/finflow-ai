@@ -1,16 +1,128 @@
-# Rule tests for the Kafka alerts in ../alerts.yml.
+# Rule tests for the alerts in ../alerts.yml.
 #
 #   scripts/observability/check-alerts.sh
 #
 # Each case feeds synthetic series through the real rule and asserts that the alert fires at one time and is silent
-# at another. The series names and labels are copied from a live scrape of the four Kafka consumers (2026-12-14), so
-# a rename in the services or in Micrometer fails here instead of leaving a rule that can never fire.
+# at another. The series names and labels are copied from a live scrape of the six services (2026-12-14), so a rename
+# in the services or in Micrometer fails here instead of leaving a rule that can never fire.
 rule_files:
   - ../alerts.yml
 
 evaluation_interval: 1m
 
 tests:
+  - name: a failing scrape fires after the 2 minute hold, and a healthy instance stays quiet
+    interval: 1m
+    input_series:
+      - series: 'up{job="finflow-services",instance="host.docker.internal:8085"}'
+        values: '1x3 0x25'
+      - series: 'up{job="finflow-services",instance="host.docker.internal:8081"}'
+        values: '1x28'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: FinflowServiceDown
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: FinflowServiceDown
+        exp_alerts:
+          - exp_labels:
+              instance: host.docker.internal:8085
+              job: finflow-services
+              severity: critical
+            exp_annotations:
+              summary: 'A FinFlow service is not answering scrapes'
+              description: 'host.docker.internal:8085 has been down for 2 minutes. Scrapes fail when the service is stopped, crashed or out of memory.'
+
+  - name: more than 5 percent 5xx fires, and a 5 percent share stays quiet
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_seconds_count{application="payment-service",status="500"}'
+        values: '0+10x25'
+      - series: 'http_server_requests_seconds_count{application="payment-service",status="200"}'
+        values: '0+90x25'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: FinflowHighErrorRate
+        exp_alerts: []
+      - eval_time: 14m
+        alertname: FinflowHighErrorRate
+        exp_alerts:
+          - exp_labels:
+              application: payment-service
+              severity: warning
+            exp_annotations:
+              summary: 'More than 5% of requests fail on payment-service'
+              description: 'payment-service returned 5xx for 10% of its requests over 5 minutes.'
+
+  - name: a terminal outbox failure fires, and a healthy outbox stays quiet
+    interval: 1m
+    input_series:
+      - series: 'finflow_outbox_failed_total{application="payment-service"}'
+        values: '0x3 1x25'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: FinflowOutboxPublishFailed
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: FinflowOutboxPublishFailed
+        exp_alerts:
+          - exp_labels:
+              application: payment-service
+              severity: critical
+            exp_annotations:
+              summary: 'An outbox row reached its terminal FAILED state'
+              description: 'payment-service stopped publishing an event after its attempt budget. The money state is safe, but the event needs an operator: requeue it through the admin endpoint.'
+
+  - name: a stuck transaction fires, and no report stays quiet
+    interval: 1m
+    input_series:
+      - series: 'finflow_transaction_stuck_total{application="transaction-service"}'
+        values: '0x5 3x20'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: FinflowTransactionStuck
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: FinflowTransactionStuck
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: 'A transaction has been PROCESSING for more than five minutes'
+              description: 'The transaction service reported 3 stuck transaction(s). Nothing changed their state automatically: decide whether to cancel or retry.'
+
+  - name: a mean settlement above 30 s fires, and a fast one stays quiet
+    interval: 1m
+    input_series:
+      - series: 'finflow_transaction_settlement_seconds_sum{status="SUCCESS"}'
+        values: '0+60x30'
+      - series: 'finflow_transaction_settlement_seconds_count{status="SUCCESS"}'
+        values: '0+1x30'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: FinflowSettlementLatency
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: FinflowSettlementLatency
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: 'The average time from creation to settlement is above 30 s'
+              description: 'On average a customer waits longer than 30 s for a successful settlement over the last 15 minutes.'
+
+  - name: a fast mean settlement stays quiet
+    interval: 1m
+    input_series:
+      - series: 'finflow_transaction_settlement_seconds_sum{status="SUCCESS"}'
+        values: '0+20x30'
+      - series: 'finflow_transaction_settlement_seconds_count{status="SUCCESS"}'
+        values: '0+1x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: FinflowSettlementLatency
+        exp_alerts: []
+
   - name: consumer lag fires above the threshold and stays silent below it
     interval: 1m
     input_series:

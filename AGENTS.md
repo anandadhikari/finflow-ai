@@ -714,7 +714,7 @@ scrape. That check changed three things: the settlement rule now uses the mean b
 the four Kafka services now adds `MicrometerProducerListener`/`MicrometerConsumerListener` to its own factories; and
 since Kafka metrics carry no topic label, each service counts dead-letter publications in
 `finflow.kafka.deadletter`, registered at zero at startup. An inhibition rule was removed too: `up` has no
-`application` label, so it suppressed unrelated alerts. `promtool test rules` covers the lag and dead-letter rules
+`application` label, so it suppressed unrelated alerts. `promtool test rules` covers all seven rules with a firing and a quiet case each
 (`infrastructure/prometheus/tests/alerts_test.yml`, run by `scripts/observability/check-alerts.sh` in CI), and three
 real alerts reached the sink: `FinflowServiceDown` after stopping the notification container,
 `FinflowTransactionStuck` from the live metric, and `FinflowDeadLetter` after a malformed record was published to

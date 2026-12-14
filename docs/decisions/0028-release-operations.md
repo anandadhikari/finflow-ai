@@ -51,8 +51,8 @@ The project could be built, tested and run, but not operated. Four gaps made a r
 ## Verification
 
 - `promtool check rules`, `check config` and `test rules` pass; Prometheus serves all seven rules, and every series
-  they read was present in a live query. The rule tests are in `infrastructure/prometheus/tests/alerts_test.yml` and
-  run in CI.
+  they read was present in a live query. The rule tests are in `infrastructure/prometheus/tests/alerts_test.yml`, cover all seven rules
+  with a firing and a quiet case each, and run in CI.
 - Three real alerts reached the sink: `FinflowServiceDown` after the notification-service container was stopped,
   `FinflowTransactionStuck` from the live metric, and `FinflowDeadLetter` after one malformed record was published to
   `transaction-events`. The stuck alert is what exposed the inhibition bug: it was suppressed until that rule was
