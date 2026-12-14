@@ -683,8 +683,9 @@ was deliberately exception-heavy: every row had no internal match, so each one w
 | 10,000 | 12.52 s | 799 | 10,000 exceptions |
 | 10,000 | 10.60 s | 944 | 10,000 exceptions |
 
-Method, upload times and limits (match-heavy batches, concurrent runs and AI latency are not measured):
-`docs/performance/reconciliation-2026-12-08.md`. This document records only measured results.
+Method, upload times and limits (match-heavy batches and concurrent runs are not measured; AI investigation latency
+is measured separately in `docs/performance/ai-2026-12-14.md`): `docs/performance/reconciliation-2026-12-08.md`.
+This document records only measured results.
 
 ## Decisions
 
@@ -941,17 +942,18 @@ Milestones 16–18 are solid. Items are independent and can be taken one at a ti
 The evaluation harness now exists and runs in CI over a versioned corpus (ADR 0025); one live prompt-v3 run was
 recorded, but live-model answer quality still needs inspection and a better prompt, so no accuracy number is
 reported. Milestone 19 implementation and the backlog pass (ADR 0024) are done, and the end-to-end trace was
-inspected on 2026-12-13. The leftovers are external: broker-drop chaos, a live canary exercise and an AI latency
-measurement, with no cluster and no measurement run in this environment. `scripts/smoke/compose-smoke.sh` repeats
-the token → create → settle check against the Compose stack.
+inspected on 2026-12-13, and the AI investigation endpoint was measured end to end on 2026-12-14
+(`docs/performance/ai-2026-12-14.md`). The leftovers are external: broker-drop chaos and a live canary exercise,
+with no cluster in this environment. `scripts/smoke/compose-smoke.sh` repeats the token → create → settle check
+against the Compose stack.
 
 ### Known blockers (checked 2026-12-13)
 
 | Item | State | Reason |
 |---|---|---|
-| Broker-drop / chaos test | Open | Needs a running cluster. The `minikube` binary is not installed on this machine. |
+| Broker-drop / chaos test on Kubernetes | Open | Needs a running cluster. The `minikube` binary is not installed on this machine. The Compose equivalent (`BrokerDropRecoveryIntegrationTest`) passes. |
 | Live canary exercise | Open | The canary manifests are parsed, not applied, because no cluster is available. |
-| AI latency measurement | Open | No fixed-model load run has been made, so no latency number is claimed. |
+| ~~AI latency measurement~~ | Closed | Measured 2026-12-14: median 13.88 s end to end over nine calls, one cold-start fallback. `docs/performance/ai-2026-12-14.md`. |
 
 An earlier note said these checks were blocked by only about 1.4 GB of free space on `C:`. That is no longer
 true: `C:` had about 160 GB free on 2026-12-13. Free space is not the current blocker; the missing cluster and

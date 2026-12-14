@@ -24,8 +24,12 @@ The project could be built, tested and run, but not operated. Four gaps made a r
    buckets, so the percentile rule became a mean over 15 minutes; Spring Boot's Kafka metrics auto-configuration
    skips a factory the application builds itself, so each service now adds the Micrometer producer and consumer
    listeners; and because Kafka metrics carry no topic label, each service counts dead-letter publications in
-   `finflow.kafka.deadletter`, registered at zero at startup so `increase()` sees the first one. An inhibition rule
-   was also removed, because `up` has no `application` label and it therefore suppressed unrelated alerts.
+   `finflow.kafka.deadletter`, registered at zero at startup so `increase()` sees the first one. An inhibition rule was also
+   changed: `up` carries no `application` label, so "equal on `application`" compared two absent labels and suppressed
+   unrelated alerts. Prometheus now maps each scrape address to its service, which puts `application` on `up`, and
+   the inhibition rule suppresses only the alerts of the service that is down. Grafana's lag panel used
+   `kafka_consumer_fetch_manager_records_lag`, a series that is never published; it now reads `_lag_max` like the
+   alert does.
 2. **`deploy.yml` applies the manifests and rolls the six Deployments** to the tag that was pushed. It requires the
    `KUBE_CONFIG` secret and an existing `finflow-secrets` Secret, and it refuses to run without them instead of
    creating a credential.
@@ -53,7 +57,10 @@ The project could be built, tested and run, but not operated. Four gaps made a r
 - `promtool check rules`, `check config` and `test rules` pass; Prometheus serves all seven rules, and every series
   they read was present in a live query. The rule tests are in `infrastructure/prometheus/tests/alerts_test.yml`, cover all seven rules
   with a firing and a quiet case each, and run in CI.
-- Three real alerts reached the sink: `FinflowServiceDown` after the notification-service container was stopped,
+- Inhibition was checked against a running Alertmanager: a `FinflowConsumerLag` for `notification-service` was
+  inhibited by that service's `FinflowServiceDown`, while the same alert for `payment-service` stayed active.
+- Four real alerts reached the sink, the fourth from a paused PostgreSQL (`503` on every request, recovered to
+  `200` after unpause): `FinflowHighErrorRate` for `transaction-service` and `api-gateway`. `FinflowServiceDown` after the notification-service container was stopped,
   `FinflowTransactionStuck` from the live metric, and `FinflowDeadLetter` after one malformed record was published to
   `transaction-events`. The stuck alert is what exposed the inhibition bug: it was suppressed until that rule was
   removed.

@@ -3,6 +3,9 @@
 The services publish their own metrics on `/actuator/prometheus`. `infrastructure/prometheus/alerts.yml` holds the
 rules that turn those series into alerts, and Alertmanager routes what fires to one webhook.
 
+Grafana reads the same series. Its lag panel uses `kafka_consumer_fetch_manager_records_lag_max`; the name without
+`_max` is never published, so a panel using it draws nothing.
+
 ## The rules
 
 | Alert | Series it reads | Fires when | Severity |
@@ -35,6 +38,18 @@ Two labels matter:
 The settlement rule compares the mean, not a percentile: a plain Micrometer timer publishes `_sum`, `_count` and
 `_max`, so a `histogram_quantile` over `_bucket` could never fire. A percentile needs service-level objectives on the
 timer first.
+
+## One cause, one page
+
+`finflow-ai` maps each scrape address to its service in `prometheus.yml`, so `up` carries the same `application`
+label as the other series. That lets Alertmanager inhibit an alert whose service is already reported down: a firing
+`FinflowServiceDown` suppresses the error-rate, lag and dead-letter alerts for the same `application` only.
+
+Before the relabel, `up` had no `application` label, so "equal on `application`" compared two absent labels and
+suppressed every alert that also lacked one — a real `FinflowTransactionStuck` disappeared behind a service that was
+down. Checked against a running Alertmanager on 2026-12-14: a `FinflowConsumerLag` for `notification-service` was
+inhibited by its own `FinflowServiceDown` (`inhibitedBy` set), while the same alert for `payment-service` stayed
+active.
 
 ## Rule tests
 
@@ -85,6 +100,8 @@ docker compose --profile observability up -d prometheus alertmanager alert-sink
   - `FinflowTransactionStuck` from the live metric;
   - `FinflowDeadLetter` after one malformed record was published to `transaction-events` and both consumers parked
     it: `ALERT FinflowDeadLetter status=firing severity=warning application=reconciliation-service`.
-- Not exercised: `FinflowHighErrorRate`, `FinflowOutboxPublishFailed`, `FinflowSettlementLatency` and
-  `FinflowConsumerLag` firing from a live condition. Their series exist, their expressions return values, and the
-  lag and dead-letter rules are covered by the rule tests.
+- `FinflowHighErrorRate` fired from a real failure: PostgreSQL was paused, every request through the gateway got
+  `503`, and the sink printed it for `transaction-service` and `api-gateway` (`ALERT FinflowHighErrorRate
+  status=firing severity=warning`). After the database was unpaused, three requests answered `200` again.
+- Not exercised live: `FinflowOutboxPublishFailed`, `FinflowSettlementLatency` and `FinflowConsumerLag`. Their series
+  exist, their expressions return values, and all three are covered by the rule tests.

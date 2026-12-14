@@ -60,5 +60,9 @@ failure is a `401` on a valid token.
 ## What was verified
 
 The startup rule (no secret or a short one stops the service) is covered by `JwtKeys` and its tests, and the
-integration tests run with a test secret. The rotation commands were not run: they need a cluster and the live
-Compose stack, and rotating the key would invalidate the tokens of any running check.
+integration tests run with a test secret.
+
+Rotation was run on the Compose stack on 2026-12-14: a token obtained before the change answered `200` on
+`GET /api/v1/transactions`; after a new `JWT_SECRET` and `docker compose up -d --force-recreate` on all six services
+the same token answered `401`, and a token obtained with the new secret answered `200`. That is the whole runbook
+except the Kubernetes step, which needs a cluster.

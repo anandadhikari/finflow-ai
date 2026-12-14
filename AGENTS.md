@@ -579,8 +579,8 @@ Prometheus metrics (Spring Actuator/Micrometer), Grafana dashboards, OpenTelemet
       2,045 and growing) — kept in the report rather than overwritten. Numbers, method and limitations:
       `docs/performance/load-test-2026-12-06.md`. A separate saturation run on Kubernetes measured maximum
       throughput (see `docs/performance/load-test-2026-12-07.md`); reconciliation batch throughput is measured
-      separately (`docs/performance/reconciliation-2026-12-08.md`), and AI latency remains unmeasured and is
-      not claimed.
+      separately (`docs/performance/reconciliation-2026-12-08.md`), and the AI investigation endpoint is measured
+      on its own (`docs/performance/ai-2026-12-14.md`: median 13.88 s end to end over nine calls).
 
 **Current focus:** _Milestones 1-15 are complete and CI is green. Tier 1 (Milestone 16) is closed: an end-to-end
 producer → broker → consumer trace was captured and inspected on 2026-12-13
@@ -601,8 +601,8 @@ endpoints (ADR 0022) and the implementation backlog (ADR 0024) are implemented a
 RS256 or an external IdP are deliberate scope decisions (ADR 0023); the chaos/canary exercise on a cluster remains
 external. Release operations — alerts with Alertmanager routing, a deploy workflow, per-database backup/restore and
 TLS on the Ingress — are documented in `docs/operations/` (ADR 0028).
-**Last updated:** _2026-12-14 — release operations, the missing notification Clock bean, endpoint latency and a
-second live evaluation (see the last entry below)._
+**Last updated:** _2026-12-14 — inhibition restored, a broken Grafana panel fixed, secret rotation and an outage
+drill exercised on Compose (see the last entry below)._
 
 **2026-12-08 — Milestone 17:** the reconciliation service publishes `ReconciliationExceptionOpened`
 through its own outbox (Flyway `V3`), and the new `notification-service` consumes it in group
@@ -713,8 +713,10 @@ scrape. That check changed three things: the settlement rule now uses the mean b
 `_bucket` series; Spring Boot's Kafka metrics auto-configuration skips factories the application builds, so each of
 the four Kafka services now adds `MicrometerProducerListener`/`MicrometerConsumerListener` to its own factories; and
 since Kafka metrics carry no topic label, each service counts dead-letter publications in
-`finflow.kafka.deadletter`, registered at zero at startup. An inhibition rule was removed too: `up` has no
-`application` label, so it suppressed unrelated alerts. `promtool test rules` covers all seven rules with a firing and a quiet case each
+`finflow.kafka.deadletter`, registered at zero at startup. `prometheus.yml` now maps each scrape address to its service, so
+`up` carries `application` and the inhibition rule suppresses only the alerts of a service that is down (checked
+against Alertmanager: a lag alert for the down service was inhibited, the same alert for a healthy service was not).
+Grafana's lag panel read `..._records_lag`, which is never published, and now reads `..._lag_max`. `promtool test rules` covers all seven rules with a firing and a quiet case each
 (`infrastructure/prometheus/tests/alerts_test.yml`, run by `scripts/observability/check-alerts.sh` in CI), and three
 real alerts reached the sink: `FinflowServiceDown` after stopping the notification container,
 `FinflowTransactionStuck` from the live metric, and `FinflowDeadLetter` after a malformed record was published to
@@ -731,6 +733,18 @@ the first call exceeding the 20 s chat timeout and returning the deterministic f
 Compose, and one trace held the gateway → transaction HTTP spans, `outbox.publish TransactionCreated`, the
 `transaction-events`/`payment-events` sends and the consumer spans of payment, reconciliation and transaction,
 which closes the trace-continuity gap. See ADR 0028 and `docs/operations/`.
+
+**2026-12-14 — Inhibition restored, a broken panel, rotation and an outage drill:** the inhibition rule is back and
+correct. `prometheus.yml` maps each scrape address to its service, so `up` carries `application`, and Alertmanager
+suppresses only the alerts of the service that is down — checked live: a `FinflowConsumerLag` for a service with a
+firing `FinflowServiceDown` was inhibited, the same alert for a healthy service was not. Grafana's lag panel used
+`kafka_consumer_fetch_manager_records_lag`, a series that is never published, and now reads `_lag_max` like the
+alert. The JWT rotation runbook was run on Compose: a token obtained before the change answered `200`, the same
+token answered `401` after recreating all six services with a new secret, and a token obtained with the new secret
+answered `200` (`docs/operations/secrets.md`). Pausing PostgreSQL produced `503` on every request and fired
+`FinflowHighErrorRate` for `transaction-service` and `api-gateway`; after the unpause three requests answered `200`.
+A second latency set of 20 calls brings the AI endpoint sample to 29: median 14.15 s, p95 17.28 s, two cold-start
+fallbacks (`docs/performance/ai-2026-12-14.md`).
 
 ### Decision log
 _Record key decisions here and as ADRs in `docs/decisions/`._
@@ -942,7 +956,8 @@ images and pick up the Hikari/postgres/HPA changes on their next build. The gate
 - Load tests — **two measured reports exist**: `docs/performance/load-test-2026-12-06.md` (client-paced
   ~30 req/s on Compose), `docs/performance/load-test-2026-12-07.md` (saturation on Kubernetes, ~23 req/s
   plateau) and `docs/performance/reconciliation-2026-12-08.md` (all-unmatched batch: 751 rows/s at 5k, 799–944
-  rows/s at 10k). AI latency remains unmeasured and must not be quoted.
+  rows/s at 10k). AI investigation latency is measured separately and is a single-host, sequential number
+  (`docs/performance/ai-2026-12-14.md`); no throughput or concurrency result exists for it.
 - Circuit-breaker policy — **decided** (ADR 0008 revision): a transient failure never settles a payment, the
   attempt number advances so retries are real new attempts, and an open circuit is a retry/`503` rather than a
   declined payment. A payment parked `PENDING` after its event dead-letters is **recoverable** through
