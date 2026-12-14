@@ -59,17 +59,18 @@ service password.
 
 ### 5. Credentials never live in the repository
 
-`JWT_SECRET` is required and has no default: with an empty or short secret the services refuse to start. Gateway
+The signing key is required and has no default: with no key file the services refuse to start. Gateway
 users are configured with BCrypt hashes through environment variables (`AUTH_OPERATOR_USERNAME`,
 `AUTH_OPERATOR_PASSWORD_HASH`, `AUTH_ADMIN_*`); the README shows how to generate a hash. A wrong password and an
 unknown user get the same 401, so the endpoint cannot be used to enumerate accounts.
 
 ## Consequences and limitations
 
-- **HMAC means a shared secret.** Any service holding `JWT_SECRET` could mint an ADMIN token. For a local,
-  single-owner deployment that is an acceptable simplification, and it is the price of not shipping an identity
-  provider. Production would move to RS256 (private key only in the issuer, public key everywhere) or an external
-  IdP with JWKS; only `JwtIssuer` and the `JwtDecoder` bean would change.
+- ~~**HMAC means a shared secret.**~~ **Changed on 2026-12-14:** tokens are RS256. The gateway signs with a
+  private key; every service verifies with the public key, so a service that validates a token cannot mint one.
+  The AI assistant holds the private key too, because it mints its own `SERVICE` token; that is the remaining
+  trade-off, recorded in `docs/operations/secrets.md`. An external IdP with JWKS stays the production target and
+  would replace `JwtIssuer` and the `JwtDecoder` bean only.
 - **No refresh tokens, no revocation.** A token is valid until it expires (`JWT_TTL`, one hour by default);
   logging out does not invalidate it. Short TTLs are the only mitigation today.
 - **The user directory is static.** Users are configuration, not a table; there is no password policy, no

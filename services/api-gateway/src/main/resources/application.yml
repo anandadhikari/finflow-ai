@@ -96,7 +96,9 @@ finflow:
   security:
     issuer: ${JWT_ISSUER:finflow}
     ttl: ${JWT_TTL:PT1H}
-    secret: ${JWT_SECRET:}
+    # RS256: the gateway signs with the private key and every service verifies with the public key.
+    private-key-path: ${JWT_PRIVATE_KEY_PATH:}
+    public-key-path: ${JWT_PUBLIC_KEY_PATH:}
   gateway:
     rate-limit:
       # Fixed one-minute window per caller. A caller is the authenticated subject, or the remote

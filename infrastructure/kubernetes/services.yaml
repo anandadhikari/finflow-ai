@@ -23,6 +23,13 @@ spec:
     spec:
       # Time for graceful HTTP and Kafka listener shutdown before SIGKILL.
       terminationGracePeriodSeconds: 30
+      volumes:
+        - name: jwt-keys
+          secret:
+            secretName: finflow-jwt-keys
+            items:
+              - key: jwt-public.pem
+                path: jwt-public.pem
       containers:
         - name: transaction-service
           image: finflow/transaction-service:0.1.0-SNAPSHOT
@@ -38,6 +45,12 @@ spec:
           env:
             - name: DB_URL
               value: jdbc:postgresql://postgres:5432/finflow_transaction
+            - name: JWT_PUBLIC_KEY_PATH
+              value: /etc/finflow-jwt/jwt-public.pem
+          volumeMounts:
+            - name: jwt-keys
+              mountPath: /etc/finflow-jwt
+              readOnly: true
           lifecycle:
             preStop:
               exec:
@@ -95,6 +108,13 @@ spec:
     spec:
       # Time for graceful HTTP and Kafka listener shutdown before SIGKILL.
       terminationGracePeriodSeconds: 30
+      volumes:
+        - name: jwt-keys
+          secret:
+            secretName: finflow-jwt-keys
+            items:
+              - key: jwt-public.pem
+                path: jwt-public.pem
       containers:
         - name: payment-service
           image: finflow/payment-service:0.1.0-SNAPSHOT
@@ -110,6 +130,12 @@ spec:
           env:
             - name: DB_URL
               value: jdbc:postgresql://postgres:5432/finflow_payment
+            - name: JWT_PUBLIC_KEY_PATH
+              value: /etc/finflow-jwt/jwt-public.pem
+          volumeMounts:
+            - name: jwt-keys
+              mountPath: /etc/finflow-jwt
+              readOnly: true
           lifecycle:
             preStop:
               exec:
@@ -167,6 +193,13 @@ spec:
     spec:
       # Time for graceful HTTP and Kafka listener shutdown before SIGKILL.
       terminationGracePeriodSeconds: 30
+      volumes:
+        - name: jwt-keys
+          secret:
+            secretName: finflow-jwt-keys
+            items:
+              - key: jwt-public.pem
+                path: jwt-public.pem
       containers:
         - name: reconciliation-service
           image: finflow/reconciliation-service:0.1.0-SNAPSHOT
@@ -182,6 +215,12 @@ spec:
           env:
             - name: DB_URL
               value: jdbc:postgresql://postgres:5432/finflow_reconciliation
+            - name: JWT_PUBLIC_KEY_PATH
+              value: /etc/finflow-jwt/jwt-public.pem
+          volumeMounts:
+            - name: jwt-keys
+              mountPath: /etc/finflow-jwt
+              readOnly: true
           lifecycle:
             preStop:
               exec:
@@ -239,6 +278,10 @@ spec:
     spec:
       # Time for graceful HTTP and Kafka listener shutdown before SIGKILL.
       terminationGracePeriodSeconds: 30
+      volumes:
+        - name: jwt-keys
+          secret:
+            secretName: finflow-jwt-keys
       containers:
         - name: ai-assistant-service
           image: finflow/ai-assistant-service:0.1.0-SNAPSHOT
@@ -254,6 +297,14 @@ spec:
           env:
             - name: DB_URL
               value: jdbc:postgresql://postgres:5432/finflow_ai
+            - name: JWT_PUBLIC_KEY_PATH
+              value: /etc/finflow-jwt/jwt-public.pem
+            - name: JWT_PRIVATE_KEY_PATH
+              value: /etc/finflow-jwt/jwt-private.pem
+          volumeMounts:
+            - name: jwt-keys
+              mountPath: /etc/finflow-jwt
+              readOnly: true
           lifecycle:
             preStop:
               exec:
@@ -311,6 +362,10 @@ spec:
     spec:
       # Time for graceful HTTP and Kafka listener shutdown before SIGKILL.
       terminationGracePeriodSeconds: 30
+      volumes:
+        - name: jwt-keys
+          secret:
+            secretName: finflow-jwt-keys
       containers:
         - name: api-gateway
           image: finflow/api-gateway:0.1.0-SNAPSHOT
@@ -323,6 +378,15 @@ spec:
                 name: finflow-config
             - secretRef:
                 name: finflow-secrets
+          env:
+            - name: JWT_PUBLIC_KEY_PATH
+              value: /etc/finflow-jwt/jwt-public.pem
+            - name: JWT_PRIVATE_KEY_PATH
+              value: /etc/finflow-jwt/jwt-private.pem
+          volumeMounts:
+            - name: jwt-keys
+              mountPath: /etc/finflow-jwt
+              readOnly: true
           lifecycle:
             preStop:
               exec:
@@ -380,6 +444,13 @@ spec:
     spec:
       # Time for graceful HTTP and Kafka listener shutdown before SIGKILL.
       terminationGracePeriodSeconds: 30
+      volumes:
+        - name: jwt-keys
+          secret:
+            secretName: finflow-jwt-keys
+            items:
+              - key: jwt-public.pem
+                path: jwt-public.pem
       containers:
         - name: notification-service
           image: finflow/notification-service:0.1.0-SNAPSHOT
@@ -395,6 +466,12 @@ spec:
           env:
             - name: DB_URL
               value: jdbc:postgresql://postgres:5432/finflow_notification
+            - name: JWT_PUBLIC_KEY_PATH
+              value: /etc/finflow-jwt/jwt-public.pem
+          volumeMounts:
+            - name: jwt-keys
+              mountPath: /etc/finflow-jwt
+              readOnly: true
           lifecycle:
             preStop:
               exec:

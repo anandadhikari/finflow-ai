@@ -34,7 +34,7 @@ finflow:
     issuer: ${JWT_ISSUER:finflow}
     ttl: ${JWT_TTL:PT1H}
     # No default: the service refuses to start without a real secret (AGENTS.md rule 10).
-    secret: ${JWT_SECRET:}
+    public-key-path: ${JWT_PUBLIC_KEY_PATH:}
   kafka:
     consumer-group: transaction-service
     producer-max-block-ms: ${KAFKA_PRODUCER_MAX_BLOCK_MS:5000}

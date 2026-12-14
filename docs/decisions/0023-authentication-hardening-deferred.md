@@ -1,7 +1,10 @@
 # 0023 — HS256 without refresh/revocation remains the scoped authentication model
 
 **Date:** 2026-12-09
-**Status:** Accepted (scope decision)
+**Status:** Superseded in part on 2026-12-14: decision 1 (HS256 with a shared secret) and decision 2 (no RS256) no
+longer hold. Tokens are RS256, the private key reaches only the gateway and the AI assistant, and every other
+service holds the public key alone (`docs/operations/secrets.md`). Refresh tokens and revocation remain out of
+scope as recorded below.
 
 ## Context
 

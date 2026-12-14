@@ -1,12 +1,13 @@
 package com.finflow.security;
 
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
-import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
@@ -28,16 +29,20 @@ public class FinflowSecurityConfiguration {
         return Clock.systemUTC();
     }
 
+    /**
+     * Present only where a token is minted, so a service that only validates needs no private key at all.
+     */
     @Bean
+    @ConditionalOnProperty(prefix = "finflow.security", name = "private-key-path")
     public JwtIssuer jwtIssuer(SecurityProperties properties, Clock clock) {
         return new JwtIssuer(properties, clock);
     }
 
-    /** Validates signature, issuer and timestamps. A token from another issuer is rejected. */
+    /** Validates the RS256 signature, issuer and timestamps. A token from another issuer is rejected. */
     @Bean
     public JwtDecoder jwtDecoder(SecurityProperties properties) {
-        NimbusJwtDecoder decoder = NimbusJwtDecoder.withSecretKey(JwtKeys.hmacKey(properties))
-                .macAlgorithm(MacAlgorithm.HS256)
+        NimbusJwtDecoder decoder = NimbusJwtDecoder.withPublicKey(JwtKeys.publicKey(properties))
+                .signatureAlgorithm(SignatureAlgorithm.RS256)
                 .build();
         decoder.setJwtValidator(JwtValidators.createDefaultWithIssuer(properties.issuer()));
         return decoder;

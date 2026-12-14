@@ -32,7 +32,7 @@ finflow:
   security:
     issuer: ${JWT_ISSUER:finflow}
     ttl: ${JWT_TTL:PT1H}
-    secret: ${JWT_SECRET:}
+    public-key-path: ${JWT_PUBLIC_KEY_PATH:}
   kafka:
     consumer-group: notification-service
     producer-max-block-ms: ${KAFKA_PRODUCER_MAX_BLOCK_MS:5000}

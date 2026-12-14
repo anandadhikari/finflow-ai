@@ -3,7 +3,7 @@
 # until it settles. It proves the gateway, the transaction service, the outbox, Kafka and the payment saga in one
 # pass. It needs the app profile and a settled transaction, so it exits non-zero on the first failure.
 #
-#   JWT_SECRET=... AUTH_OPERATOR_USERNAME=ops.alice AUTH_OPERATOR_PASSWORD_HASH='...' \
+#   AUTH_OPERATOR_USERNAME=ops.alice AUTH_OPERATOR_PASSWORD_HASH='...' \
 #     docker compose --profile app up -d
 #   BASE_URL=http://localhost:8080 OPERATOR_USERNAME=ops.alice OPERATOR_PASSWORD=... \
 #     scripts/smoke/compose-smoke.sh

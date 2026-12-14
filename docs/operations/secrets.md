@@ -4,65 +4,102 @@
 
 | Name | Where it lives | What it protects |
 |---|---|---|
-| `JWT_SECRET` | env var (Compose) / `finflow-secrets` Secret (Kubernetes) | Signs every access token. At least 32 bytes, no default: services refuse to start without it. |
-| `AUTH_OPERATOR_PASSWORD_HASH`, `AUTH_ADMIN_PASSWORD_HASH` | same | BCrypt hashes of the two local users. Never the plain password. |
+| `JWT_PRIVATE_KEY_PATH` | a PEM file (Compose volume / `finflow-jwt-keys` Secret in Kubernetes) | Signs every access token. Only the gateway and the AI assistant mount it. |
+| `JWT_PUBLIC_KEY_PATH` | the matching PEM file | Verifies tokens. All six services mount it. It is not secret itself. |
+| `AUTH_OPERATOR_PASSWORD_HASH`, `AUTH_ADMIN_PASSWORD_HASH` | env var / `finflow-secrets` Secret | BCrypt hashes of the two local users. Never the plain password. |
 | `DB_PASSWORD` | same | The PostgreSQL password |
 
-No secret is committed. `infrastructure/kubernetes/examples/secret.example.yaml` is a template with placeholder
-values, and `docker-compose.yml` passes `JWT_SECRET: ${JWT_SECRET:-}`, so an unset variable makes the services fail
-at startup instead of running with a guessable key.
+No key or password is committed. `*.pem` and `secrets/` are in `.gitignore`;
+`infrastructure/kubernetes/examples/secret.example.yaml` is a template with placeholder values. A service with no
+key fails at startup with the name of the missing variable instead of running without signature checks.
 
-## The one open risk
+## RS256: one signer, many verifiers
 
-`JWT_SECRET` is a **shared HMAC key**: every service that validates a token also holds the key that can mint one, so
-any of those services could create an ADMIN token. ADR 0023 records this as a deliberate scope decision, with RS256
-or an external identity provider as the production target. Until then, the mitigation is the one in this file: one
-secret, rotated on a schedule and never in a log or a commit.
+Tokens are signed with RS256. The gateway signs with a private key; every service verifies with the public key.
+A service that validates a token therefore holds nothing that can mint one.
 
-## Creating the Kubernetes Secret
+The AI assistant is the second holder of the private key, because it mints its own short-lived `SERVICE` token for
+its call to the reconciliation API. That is the trade-off of this change: two services can sign, four cannot,
+where before all six could. Removing the second holder means the AI assistant asks the gateway for a service token,
+which is a new endpoint and a new failure path; that is not done here.
+
+The token decoder accepts RS256 only. An HS256 token signed with the old shared secret is rejected even when the
+signature is otherwise valid.
+
+## Creating the keys
 
 ```bash
-kubectl -n finflow create secret generic finflow-secrets \
-  --from-literal=JWT_SECRET="$(openssl rand -hex 32)" \
-  --from-literal=AUTH_OPERATOR_USERNAME=ops.alice \
-  --from-literal=AUTH_OPERATOR_PASSWORD_HASH='$2a$10$...' \
-  --from-literal=AUTH_ADMIN_USERNAME=admin \
-  --from-literal=AUTH_ADMIN_PASSWORD_HASH='$2a$10$...' \
-  --from-literal=DB_PASSWORD="$(openssl rand -hex 16)"
+scripts/deploy/jwt-keys.sh            # writes ./secrets/jwt/jwt-private.pem and jwt-public.pem
 ```
 
-Generate a BCrypt hash without a service: `htpasswd -bnBC 10 "" 'the password' | tr -d ':\n'`.
+Compose mounts `${JWT_KEYS_DIR:-./secrets/jwt}` read-only at `/run/secrets` in every service. The gateway and the
+AI assistant read both files; the other four mount the public key only.
 
-## Rotating `JWT_SECRET`
+Kubernetes reads the same files from a Secret:
+
+```bash
+kubectl -n finflow create secret generic finflow-jwt-keys \
+  --from-file=jwt-private.pem=secrets/jwt/jwt-private.pem \
+  --from-file=jwt-public.pem=secrets/jwt/jwt-public.pem
+```
+
+Each Deployment mounts that Secret at `/etc/finflow-jwt` and sets the paths. The four verifier Deployments mount
+only `jwt-public.pem`, so the private key never reaches those pods.
+
+## Rotating the keys
 
 Rotation invalidates every issued token at once, because the old signatures stop verifying. A one-hour TTL bounds
 that impact; there is no refresh token to revoke (ADR 0023).
 
 ```bash
-# 1. new value
-NEW=$(openssl rand -hex 32)
+# 1. new pair
+scripts/deploy/jwt-keys.sh
 
-# 2. Kubernetes: patch the Secret, then restart the services so they read it
-kubectl -n finflow patch secret finflow-secrets \
-  -p "{\"stringData\":{\"JWT_SECRET\":\"$NEW\"}}"
+# 2. Kubernetes: replace the Secret from the new files, then restart the services
+kubectl -n finflow create secret generic finflow-jwt-keys \
+  --from-file=jwt-private.pem=secrets/jwt/jwt-private.pem \
+  --from-file=jwt-public.pem=secrets/jwt/jwt-public.pem \
+  --dry-run=client -o yaml | kubectl apply -f -
 kubectl -n finflow rollout restart deployment/api-gateway deployment/transaction-service \
   deployment/payment-service deployment/reconciliation-service \
   deployment/notification-service deployment/ai-assistant-service
 
-# 3. Compose: export the new value and recreate the containers
-export JWT_SECRET="$NEW"
+# 3. Compose: the keys are files, so recreate the containers to remount them
 docker compose --profile app up -d --force-recreate
 ```
 
-Do not patch only some services: a service with the old key rejects tokens from the gateway with the new one, and the
-failure is a `401` on a valid token.
+Do not roll out only some services: a service with the old public key rejects tokens from the gateway with the new
+private key, and the failure is a `401` on a valid token.
 
 ## What was verified
 
-The startup rule (no secret or a short one stops the service) is covered by `JwtKeys` and its tests, and the
-integration tests run with a test secret.
+- The key loading and the decoder are covered by `JwtIssuerTest`: a token from the same pair is accepted, a token
+  from another pair is rejected, a token with another issuer is rejected, an HS256 token signed with a shared
+  secret is rejected, an expired token is rejected, and a missing or non-PEM key stops startup with a message that
+  names the variable.
+- Rotation was run on the Compose stack on 2026-12-14 with the earlier HS256 scheme: a token obtained before the
+  change answered `200`; after a new `JWT_SECRET` and a recreate of all six services the same token answered `401`,
+  and a token obtained with the new secret answered `200`.
+## The RS256 handshake on a running stack, 2026-12-14
 
-Rotation was run on the Compose stack on 2026-12-14: a token obtained before the change answered `200` on
-`GET /api/v1/transactions`; after a new `JWT_SECRET` and `docker compose up -d --force-recreate` on all six services
-the same token answered `401`, and a token obtained with the new secret answered `200`. That is the whole runbook
-except the Kubernetes step, which needs a cluster.
+The stack ran with the new keys on Compose (gateway, transaction-service, PostgreSQL, Kafka, Redis).
+
+| Request | Result |
+|---|---|
+| `GET /api/v1/transactions` with a token from `POST /api/v1/auth/token`, through the gateway | `200` |
+| the same token, straight to transaction-service on `:8081` | `200` |
+| a token signed with a **different** RSA private key (same issuer, `ADMIN` role), through the gateway | `401` |
+| the same forged token, straight to transaction-service | `401` |
+| a token signed with HS256 and the old shared-secret style, through the gateway | `401` |
+| the same HS256 token, straight to transaction-service | `401` |
+
+The gateway token carried `{"alg":"RS256"}` in its header. A check inside the container confirmed that
+transaction-service could see only `/run/secrets/jwt-public.pem` and no private key. Before that check the Compose
+mount gave all six services the whole directory and transaction-service **could** read the private key; the mount is
+now a single public-key file for the four verifier services, and the container was recreated before the run above.
+
+Key rotation was then run as written: with key pair A a token answered `200`; after `scripts/deploy/jwt-keys.sh` and
+a recreate of the gateway and transaction-service, the same token answered `401` at the gateway and at
+transaction-service, and a token from the new pair answered `200` on both.
+
+Not verified: the Kubernetes Secret and the rollout, which need a cluster.

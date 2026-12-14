@@ -41,7 +41,8 @@ finflow:
   security:
     issuer: ${JWT_ISSUER:finflow}
     ttl: ${JWT_TTL:PT1H}
-    secret: ${JWT_SECRET:}
+    private-key-path: ${JWT_PRIVATE_KEY_PATH:}
+    public-key-path: ${JWT_PUBLIC_KEY_PATH:}
   ai:
     chat-model: ${AI_CHAT_MODEL:llama3.2}
     embedding-model: ${AI_EMBEDDING_MODEL:nomic-embed-text}

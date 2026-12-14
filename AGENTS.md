@@ -499,7 +499,8 @@ Prometheus metrics (Spring Actuator/Micrometer), Grafana dashboards, OpenTelemet
       an error, and every request is written to `ai_investigations`. Spring AI sits behind two ports, so the
       pipeline is tested end to end against PostgreSQL 16 + pgvector with a fake model. See ADR 0006.
 - [x] 8. Add authentication and role-based authorization
-      `services/api-gateway` issues HS256 tokens (`POST /api/v1/auth/token`) for a BCrypt user directory supplied
+      `services/api-gateway` issues tokens (`POST /api/v1/auth/token`) for a BCrypt user directory supplied
+      (HS256 at first, RS256 since 2026-12-14)
       through env vars; `common/security` provides the decoder (signature, issuer, expiry), the `roles` claim
       mapping to `ROLE_*`, the stateless filter-chain defaults and JSON 401/403 bodies. Every service declares
       its own URL rules with `OPERATOR`/`ADMIN`/`SERVICE`, `anyRequest().denyAll()`, and public health/docs.
@@ -774,6 +775,19 @@ is deleted; `AnswerFactChecker` now rejects that claim unless the match status i
 by `AnswerFactCheckerTest`, and the v4 report is kept as the evidence
 (`docs/evaluation/reports/2026-12-14-labelled-qa-10-v4.json`).
 
+**2026-12-14 — Access tokens move to RS256:** the gateway signs with an RSA private key and every service verifies
+with the public key, so a service that validates a token can no longer mint one. The AI assistant also holds the
+private key because it mints its own `SERVICE` token; that is the remaining trade-off. `SecurityProperties` now
+names key files (`JWT_PRIVATE_KEY_PATH`, `JWT_PUBLIC_KEY_PATH`), `scripts/deploy/jwt-keys.sh` creates a pair into
+the git-ignored `secrets/jwt`, and the decoder accepts RS256 only. Compose mounts the public key as a single file
+into the four verifier services and the whole directory into the gateway and the AI assistant; the Kubernetes
+Deployments mount the new `finflow-jwt-keys` Secret the same way. Checked on the running Compose stack: a real
+token answered `200` at the gateway and straight at transaction-service, a token signed with another RSA key and an
+HS256 token both answered `401` at both, and transaction-service held no private key. Rotation was run as
+documented: the old token answered `401` after a new pair and a recreate, and the new token answered `200`.
+`JwtIssuerTest` (10 tests), the gateway tests (21) and the transaction tests (44) pass. The Kubernetes Secret and
+rollout are not verified; there is no cluster here.
+
 ### Decision log
 _Record key decisions here and as ADRs in `docs/decisions/`._
 
@@ -953,8 +967,8 @@ _Agents: list unresolved questions here instead of silently guessing._
   grounding violations, with every summary naming the reference and both amounts. An answer that contradicts a
   recorded amount is now discarded by `AnswerFactChecker` and replaced with the deterministic fallback. No
   live-model accuracy has been measured, so none is claimed. See `docs/evaluation/README.md`.
-- Authentication is HS256 with a **shared secret**, so any service holding `JWT_SECRET` could mint an ADMIN
-  token. Production would use RS256 (private key only in the issuer) or an external IdP. See ADR 0007.
+- Authentication is RS256: the gateway and the AI assistant sign, the other four services verify with the public
+  key only. An external IdP remains the production target. See ADR 0007 and `docs/operations/secrets.md`.
 - No refresh tokens and no revocation: a token is valid until it expires (`JWT_TTL`, one hour by default).
 - Gateway routing — **implemented** (Milestone 16): `spring-cloud-starter-gateway-server-webmvc` routes
   `/api/v1/transactions|payments|admin|settlements|reconciliation|ai` to the owning service, authenticates the

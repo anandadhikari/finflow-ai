@@ -184,7 +184,9 @@ services:
         condition: service_healthy
     environment:
       SERVER_PORT: "8080"
-      JWT_SECRET: ${JWT_SECRET:-}
+      # The gateway signs tokens, so it is one of the two services that hold the private key.
+      JWT_PRIVATE_KEY_PATH: /run/secrets/jwt-private.pem
+      JWT_PUBLIC_KEY_PATH: /run/secrets/jwt-public.pem
       JWT_ISSUER: ${JWT_ISSUER:-finflow}
       REDIS_HOST: redis
       REDIS_PORT: "6379"
@@ -202,6 +204,9 @@ services:
       TRACING_SAMPLING_PROBABILITY: ${TRACING_SAMPLING_PROBABILITY:-0.1}
     ports:
       - "8080:8080"
+    volumes:
+      # Public key to verify, private key to sign. Read-only, and the directory is never committed.
+      - ${JWT_KEYS_DIR:-./secrets/jwt}:/run/secrets:ro
 
   transaction-service:
     profiles: ["app"]
@@ -219,7 +224,7 @@ services:
         condition: service_healthy
     environment:
       SERVER_PORT: "8080"
-      JWT_SECRET: ${JWT_SECRET:-}
+      JWT_PUBLIC_KEY_PATH: /run/secrets/jwt-public.pem
       DB_URL: jdbc:postgresql://postgres:5432/finflow_transaction
       DB_USERNAME: ${DB_USERNAME:-finflow}
       DB_PASSWORD: ${DB_PASSWORD:-finflow}
@@ -228,6 +233,9 @@ services:
       TRACING_SAMPLING_PROBABILITY: ${TRACING_SAMPLING_PROBABILITY:-0.1}
     ports:
       - "127.0.0.1:8081:8080"
+    volumes:
+      # One file, not the directory: a service that validates a token must not be able to read the private key.
+      - ${JWT_KEYS_DIR:-./secrets/jwt}/jwt-public.pem:/run/secrets/jwt-public.pem:ro
 
   payment-service:
     profiles: ["app"]
@@ -245,7 +253,7 @@ services:
         condition: service_healthy
     environment:
       SERVER_PORT: "8080"
-      JWT_SECRET: ${JWT_SECRET:-}
+      JWT_PUBLIC_KEY_PATH: /run/secrets/jwt-public.pem
       DB_URL: jdbc:postgresql://postgres:5432/finflow_payment
       DB_USERNAME: ${DB_USERNAME:-finflow}
       DB_PASSWORD: ${DB_PASSWORD:-finflow}
@@ -254,6 +262,9 @@ services:
       TRACING_SAMPLING_PROBABILITY: ${TRACING_SAMPLING_PROBABILITY:-0.1}
     ports:
       - "127.0.0.1:8082:8080"
+    volumes:
+      # One file, not the directory: a service that validates a token must not be able to read the private key.
+      - ${JWT_KEYS_DIR:-./secrets/jwt}/jwt-public.pem:/run/secrets/jwt-public.pem:ro
 
   reconciliation-service:
     profiles: ["app"]
@@ -271,7 +282,7 @@ services:
         condition: service_healthy
     environment:
       SERVER_PORT: "8080"
-      JWT_SECRET: ${JWT_SECRET:-}
+      JWT_PUBLIC_KEY_PATH: /run/secrets/jwt-public.pem
       DB_URL: jdbc:postgresql://postgres:5432/finflow_reconciliation
       DB_USERNAME: ${DB_USERNAME:-finflow}
       DB_PASSWORD: ${DB_PASSWORD:-finflow}
@@ -280,6 +291,9 @@ services:
       TRACING_SAMPLING_PROBABILITY: ${TRACING_SAMPLING_PROBABILITY:-0.1}
     ports:
       - "127.0.0.1:8083:8080"
+    volumes:
+      # One file, not the directory: a service that validates a token must not be able to read the private key.
+      - ${JWT_KEYS_DIR:-./secrets/jwt}/jwt-public.pem:/run/secrets/jwt-public.pem:ro
 
   notification-service:
     profiles: ["app"]
@@ -297,7 +311,7 @@ services:
         condition: service_healthy
     environment:
       SERVER_PORT: "8080"
-      JWT_SECRET: ${JWT_SECRET:-}
+      JWT_PUBLIC_KEY_PATH: /run/secrets/jwt-public.pem
       DB_URL: jdbc:postgresql://postgres:5432/finflow_notification
       DB_USERNAME: ${DB_USERNAME:-finflow}
       DB_PASSWORD: ${DB_PASSWORD:-finflow}
@@ -306,6 +320,9 @@ services:
       TRACING_SAMPLING_PROBABILITY: ${TRACING_SAMPLING_PROBABILITY:-0.1}
     ports:
       - "127.0.0.1:8085:8080"
+    volumes:
+      # One file, not the directory: a service that validates a token must not be able to read the private key.
+      - ${JWT_KEYS_DIR:-./secrets/jwt}/jwt-public.pem:/run/secrets/jwt-public.pem:ro
 
   ai-assistant-service:
     profiles: ["app"]
@@ -321,7 +338,9 @@ services:
         condition: service_healthy
     environment:
       SERVER_PORT: "8080"
-      JWT_SECRET: ${JWT_SECRET:-}
+      # The AI assistant mints its own short-lived SERVICE token, so it also holds the private key.
+      JWT_PRIVATE_KEY_PATH: /run/secrets/jwt-private.pem
+      JWT_PUBLIC_KEY_PATH: /run/secrets/jwt-public.pem
       DB_URL: jdbc:postgresql://postgres:5432/finflow_ai
       DB_USERNAME: ${DB_USERNAME:-finflow}
       DB_PASSWORD: ${DB_PASSWORD:-finflow}
@@ -331,6 +350,9 @@ services:
       TRACING_SAMPLING_PROBABILITY: ${TRACING_SAMPLING_PROBABILITY:-0.1}
     ports:
       - "127.0.0.1:8084:8080"
+    volumes:
+      # Public key to verify, private key to sign the SERVICE token it mints.
+      - ${JWT_KEYS_DIR:-./secrets/jwt}:/run/secrets:ro
 
 volumes:
   finflow-postgres-data:

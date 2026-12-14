@@ -45,3 +45,8 @@ npm-debug.log*
 
 # Local database dumps from scripts/database/backup.sh
 backups/
+# Test-only RSA key pair for the JWT unit and integration tests. No deployment reads this path.
+!services/*/src/test/resources/jwt-test-*.pem
+
+# RS256 key pair for local runs (scripts/deploy/jwt-keys.sh)
+secrets/

@@ -27,7 +27,6 @@ class HttpExceptionFactsProviderTest {
 
     private static final String BASE_URL = "http://reconciliation.test";
 
-    private static final String SECRET = "finflow-test-secret-that-is-long-enough-32";
 
     private final RestClient.Builder builder = RestClient.builder();
     private final MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
@@ -81,7 +80,8 @@ class HttpExceptionFactsProviderTest {
     }
 
     private static JwtIssuer jwtIssuer() {
-        return new JwtIssuer(new SecurityProperties("finflow-test", Duration.ofHours(1), SECRET),
+        return new JwtIssuer(new SecurityProperties("finflow-test", Duration.ofHours(1),
+                "classpath:jwt-test-private.pem", "classpath:jwt-test-public.pem"),
                 java.time.Clock.systemUTC());
     }
 }

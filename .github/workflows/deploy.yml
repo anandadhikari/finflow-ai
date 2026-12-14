@@ -1,11 +1,12 @@
 name: deploy
 
 # Applies the Kubernetes manifests and rolls the six services to the images published by docker-publish.
-# It needs a kubeconfig in the KUBE_CONFIG repository secret (base64 of the file) and the finflow-secrets Secret
+# It needs a kubeconfig in the KUBE_CONFIG repository secret, and the finflow-secrets and finflow-jwt-keys Secrets
 # to exist in the cluster already: this workflow never creates or prints a credential.
 #
-#   kubectl -n finflow create secret generic finflow-secrets \
-#     --from-literal=JWT_SECRET="$(openssl rand -hex 32)" ...
+#   kubectl -n finflow create secret generic finflow-secrets --from-literal=POSTGRES_PASSWORD=... ...
+#   kubectl -n finflow create secret generic finflow-jwt-keys \
+#     --from-file=jwt-private.pem=secrets/jwt/jwt-private.pem --from-file=jwt-public.pem=secrets/jwt/jwt-public.pem
 on:
   push:
     tags: ['v*']

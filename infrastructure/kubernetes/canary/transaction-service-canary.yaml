@@ -27,6 +27,13 @@ spec:
         app: transaction-service
         track: canary
     spec:
+      volumes:
+        - name: jwt-keys
+          secret:
+            secretName: finflow-jwt-keys
+            items:
+              - key: jwt-public.pem
+                path: jwt-public.pem
       containers:
         - name: transaction-service
           image: finflow/transaction-service:canary
@@ -42,6 +49,12 @@ spec:
           env:
             - name: DB_URL
               value: jdbc:postgresql://postgres:5432/finflow_transaction
+            - name: JWT_PUBLIC_KEY_PATH
+              value: /etc/finflow-jwt/jwt-public.pem
+          volumeMounts:
+            - name: jwt-keys
+              mountPath: /etc/finflow-jwt
+              readOnly: true
           startupProbe:
             httpGet:
               path: /actuator/health/liveness

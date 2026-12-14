@@ -135,10 +135,13 @@ docker exec finflow-postgres psql -U finflow -d postgres \
 docker compose down -v && docker compose up -d
 ```
 
-Every service requires a JWT secret; nothing starts with an empty or short one:
+Every service verifies access tokens with an RS256 public key, and the gateway signs with the private key. Create
+one key pair; nothing starts without it:
 
 ```bash
-export JWT_SECRET=$(openssl rand -hex 32)
+scripts/deploy/jwt-keys.sh        # writes ./secrets/jwt/jwt-private.pem and jwt-public.pem
+export JWT_PUBLIC_KEY_PATH=./secrets/jwt/jwt-public.pem
+export JWT_PRIVATE_KEY_PATH=./secrets/jwt/jwt-private.pem   # gateway and AI assistant only
 ```
 
 Then the Spring Boot services, each in its own terminal:
@@ -171,8 +174,8 @@ export AUTH_ADMIN_USERNAME=admin.bob
 export AUTH_ADMIN_PASSWORD_HASH=$(docker run --rm httpd:alpine htpasswd -nbB '' 'another-password' | cut -d: -f2)
 ```
 
-`JWT_ISSUER` (default `finflow`) and `JWT_TTL` (default `PT1H`) are optional; the same `JWT_SECRET` must reach
-every service.
+`JWT_ISSUER` (default `finflow`) and `JWT_TTL` (default `PT1H`) are optional; every service needs the same
+**public** key, and only the gateway and the AI assistant need the private key.
 
 Flyway creates each schema at startup, and `spring.jpa.hibernate.ddl-auto=validate` refuses to start if the
 entity mapping and the migration disagree.
@@ -194,7 +197,8 @@ docker compose --profile app up -d --build     # six services + postgres, kafka,
 docker compose --profile app --profile observability up -d --build   # plus metrics and traces
 ```
 
-Containers listen on `8080` (`SERVER_PORT`) and keep the documented host ports `8080`-`8084`. `JWT_SECRET` and the
+Containers listen on `8080` (`SERVER_PORT`) and keep the documented host ports `8080`-`8084`. The key pair is
+mounted from `${JWT_KEYS_DIR:-./secrets/jwt}` (the public key only reaches the four verifier services) and the
 `AUTH_*` hashes are passed through from the environment, exactly as for the IDE run. Anything not started with the
 `app` profile is still just infrastructure, so `docker compose up -d` remains the light path.
 
@@ -208,8 +212,11 @@ probes, six HPAs and an Ingress in front of the gateway. The run order:
 kubectl apply -f infrastructure/kubernetes/namespace.yaml
 kubectl -n finflow create configmap finflow-postgres-init \
   --from-file=00-init-databases.sh=infrastructure/postgres/init-databases.sh
+scripts/deploy/jwt-keys.sh
+kubectl -n finflow create secret generic finflow-jwt-keys \
+  --from-file=jwt-private.pem=secrets/jwt/jwt-private.pem \
+  --from-file=jwt-public.pem=secrets/jwt/jwt-public.pem
 kubectl -n finflow create secret generic finflow-secrets \
-  --from-literal=JWT_SECRET="$(openssl rand -hex 32)" \
   --from-literal=POSTGRES_PASSWORD='<password>' --from-literal=DB_USERNAME=finflow \
   --from-literal=DB_PASSWORD='<password>' \
   --from-literal=AUTH_OPERATOR_USERNAME=ops.alice \
@@ -513,10 +520,11 @@ invalid token is `401` with the usual error body; a valid token without the need
 Rate limiting is per authenticated subject, or per remote address for anonymous traffic such as the token
 endpoint. It is coordination state in Redis, never a cache of financial data (ADR 0008).
 
-Operators are configured with BCrypt hashes only (`AUTH_OPERATOR_*`, `AUTH_ADMIN_*`); `JWT_SECRET` has no
-default and the services refuse to start without a real one. The resolving operator recorded on an exception is
-the token subject, not a header a caller can invent. Tokens are HS256, valid for `JWT_TTL`, with no refresh or
-revocation — see ADR 0007 for that and the other deliberate limitations.
+Operators are configured with BCrypt hashes only (`AUTH_OPERATOR_*`, `AUTH_ADMIN_*`). Tokens are RS256: the
+gateway signs with a private key and every service verifies with the public one, so a service that validates a
+token cannot mint one. No key path has a default, and a service with no key refuses to start. The resolving
+operator recorded on an exception is the token subject, not a header a caller can invent. Tokens are valid for
+`JWT_TTL`, with no refresh or revocation — see ADR 0007 for that and the other deliberate limitations.
 
 ## AI assistant
 
@@ -904,10 +912,10 @@ Milestones 16–18 are solid. Items are independent and can be taken one at a ti
 - DLT replay for the remaining consumers — **implemented**: the transaction service replays `payment-events.DLT`,
   the reconciliation service replays `transaction-events.DLT`, and the notification service replays
   `reconciliation-events.DLT`, all ADMIN-only and audited (ADR 0022).
-- Refresh tokens and revocation — **decided not to implement in this scope** (ADR 0023); HS256 one-hour tokens
-  remain, with RS256/external IdP recorded as the production target in ADR 0007.
-- HS256 shared secret → RS256 or an external IdP — **deferred with ADR 0023**; a coordinated decoder, secret and
-  test change, not a local edit.
+- Refresh tokens and revocation — **decided not to implement in this scope** (ADR 0023); one-hour tokens remain,
+  with an external IdP recorded as the production target in ADR 0007.
+- ~~HS256 shared secret → RS256~~ — **done on 2026-12-14**: RS256 with the private key in the gateway and the AI
+  assistant, public key everywhere else (`docs/operations/secrets.md`). An external IdP stays open.
 - Chaos / failure-injection tests (pod kill, broker drop, verification of outbox + exactly-once) — **pod-kill and
   rolling-update recovery were verified in Milestone 16**, and the broker-drop / exactly-once case is covered by
   `BrokerDropRecoveryIntegrationTest` against a paused Kafka container in Compose; the Kubernetes variant remains

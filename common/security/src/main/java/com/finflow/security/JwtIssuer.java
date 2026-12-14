@@ -2,7 +2,7 @@ package com.finflow.security;
 
 import io.jsonwebtoken.Jwts;
 
-import javax.crypto.SecretKey;
+import java.security.interfaces.RSAPrivateKey;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Date;
@@ -13,18 +13,21 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Issues HS256 access tokens. Only the gateway mints tokens for people; a service mints the short-lived
- * {@code SERVICE} token it needs for an internal call and nothing else.
+ * Issues RS256 access tokens. Only the gateway mints tokens for people; the AI assistant mints the short-lived
+ * {@code SERVICE} token it needs for one internal call and nothing else.
+ *
+ * <p>RS256 means the verifier needs only the public key, so a service that validates a token cannot mint one. With
+ * the earlier HS256 scheme every service held the signing secret.
  */
 public class JwtIssuer {
 
     private final SecurityProperties properties;
-    private final SecretKey key;
+    private final RSAPrivateKey key;
     private final Clock clock;
 
     public JwtIssuer(SecurityProperties properties, Clock clock) {
         this.properties = Objects.requireNonNull(properties, "properties");
-        this.key = JwtKeys.hmacKey(properties);
+        this.key = JwtKeys.privateKey(properties);
         this.clock = Objects.requireNonNull(clock, "clock");
     }
 
@@ -44,7 +47,7 @@ public class JwtIssuer {
                 .claim("roles", List.copyOf(new LinkedHashSet<>(roles)))
                 .issuedAt(Date.from(issuedAt))
                 .expiration(Date.from(issuedAt.plus(properties.ttl())))
-                .signWith(key, Jwts.SIG.HS256)
+                .signWith(key, Jwts.SIG.RS256)
                 .compact();
     }
 
