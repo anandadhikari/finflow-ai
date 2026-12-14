@@ -1,0 +1,79 @@
+name: deploy
+
+# Applies the Kubernetes manifests and rolls the six services to the images published by docker-publish.
+# It needs a kubeconfig in the KUBE_CONFIG repository secret (base64 of the file) and the finflow-secrets Secret
+# to exist in the cluster already: this workflow never creates or prints a credential.
+#
+#   kubectl -n finflow create secret generic finflow-secrets \
+#     --from-literal=JWT_SECRET="$(openssl rand -hex 32)" ...
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: Image tag to deploy (the git tag or `latest`)
+        required: false
+        default: latest
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Apply manifests and roll the services
+    runs-on: ubuntu-latest
+    env:
+      NAMESPACE: finflow
+      IMAGE_TAG: ${{ github.event.inputs.image_tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the kubeconfig secret
+        run: |
+          if [ -z "${{ secrets.KUBE_CONFIG }}" ]; then
+            echo "KUBE_CONFIG is not set: add the base64 kubeconfig as a repository secret." >&2
+            exit 1
+          fi
+
+      - name: Configure kubectl
+        run: |
+          mkdir -p "$HOME/.kube"
+          printf '%s' "${{ secrets.KUBE_CONFIG }}" | base64 -d > "$HOME/.kube/config"
+          chmod 600 "$HOME/.kube/config"
+          kubectl version --output=yaml
+
+      - name: Check the application secret exists
+        run: |
+          if ! kubectl -n "$NAMESPACE" get secret finflow-secrets >/dev/null 2>&1; then
+            echo "finflow-secrets does not exist in $NAMESPACE; create it before deploying." >&2
+            exit 1
+          fi
+
+      - name: Apply the manifests
+        run: |
+          for file in namespace configmap postgres kafka redis services hpa ingress; do
+            kubectl apply -f "infrastructure/kubernetes/${file}.yaml"
+          done
+
+      - name: Roll the services to the new images
+        run: |
+          registry="ghcr.io/${{ github.repository }}"
+          for service in api-gateway transaction-service payment-service reconciliation-service notification-service ai-assistant-service; do
+            kubectl -n "$NAMESPACE" set image "deployment/${service}" \
+              "${service}=${registry}/${service}:${IMAGE_TAG}"
+          done
+
+      - name: Wait for the rollout
+        run: |
+          for service in api-gateway transaction-service payment-service reconciliation-service notification-service ai-assistant-service; do
+            kubectl -n "$NAMESPACE" rollout status "deployment/${service}" --timeout=300s
+          done
+
+      - name: Show the pods
+        if: always()
+        run: kubectl -n "$NAMESPACE" get pods -o wide

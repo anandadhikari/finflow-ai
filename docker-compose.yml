@@ -66,9 +66,10 @@ services:
       timeout: 3s
       retries: 12
 
-  # Metrics and traces are in the "observability" profile:
+  # Metrics, traces and alerts are in the "observability" profile:
   #   docker compose --profile observability up -d
-  # Prometheus scrapes every service on the host through host.docker.internal and Grafana reads from it.
+  # Prometheus scrapes every service on the host through host.docker.internal, Grafana reads from it, and
+  # Prometheus sends the rules in infrastructure/prometheus/alerts.yml to Alertmanager.
   prometheus:
     image: prom/prometheus:v3.1.0
     container_name: finflow-prometheus
@@ -77,7 +78,41 @@ services:
       - "9090:9090"
     volumes:
       - ./infrastructure/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infrastructure/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
       - finflow-prometheus-data:/prometheus
+    depends_on:
+      - alertmanager
+
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    container_name: finflow-alertmanager
+    profiles: ["observability"]
+    # Alertmanager has no environment substitution, so the receiver URL is filled in from ALERT_WEBHOOK_URL
+    # into a temporary copy of the config before the binary starts.
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        sed 's|$${ALERT_WEBHOOK_URL}|'"$$ALERT_WEBHOOK_URL"'|g' \
+          /etc/alertmanager/alertmanager.yml > /tmp/alertmanager.yml &&
+        exec /bin/alertmanager --config.file=/tmp/alertmanager.yml --storage.path=/alertmanager
+    environment:
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-http://alert-sink:8080/webhook}
+    ports:
+      - "9093:9093"
+    volumes:
+      - ./infrastructure/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - finflow-alertmanager-data:/alertmanager
+
+  # Local alert receiver: prints each alert Alertmanager posts, so the path can be followed end to end.
+  alert-sink:
+    image: python:3.12-alpine
+    container_name: finflow-alert-sink
+    profiles: ["observability"]
+    command: ["python", "/sink/sink.py"]
+    ports:
+      - "127.0.0.1:9095:8080"
+    volumes:
+      - ./infrastructure/alertmanager/sink.py:/sink/sink.py:ro
 
   grafana:
     image: grafana/grafana:11.4.0
@@ -159,6 +194,7 @@ services:
       NOTIFICATION_SERVICE_URL: http://notification-service:8080
       AI_ASSISTANT_SERVICE_URL: http://ai-assistant-service:8080
       OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://otel-collector:4318/v1/traces
+      TRACING_SAMPLING_PROBABILITY: ${TRACING_SAMPLING_PROBABILITY:-0.1}
     ports:
       - "8080:8080"
 
@@ -184,6 +220,7 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:-finflow}
       KAFKA_BOOTSTRAP_SERVERS: kafka:9093
       OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://otel-collector:4318/v1/traces
+      TRACING_SAMPLING_PROBABILITY: ${TRACING_SAMPLING_PROBABILITY:-0.1}
     ports:
       - "127.0.0.1:8081:8080"
 
@@ -209,6 +246,7 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:-finflow}
       KAFKA_BOOTSTRAP_SERVERS: kafka:9093
       OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://otel-collector:4318/v1/traces
+      TRACING_SAMPLING_PROBABILITY: ${TRACING_SAMPLING_PROBABILITY:-0.1}
     ports:
       - "127.0.0.1:8082:8080"
 
@@ -234,6 +272,7 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:-finflow}
       KAFKA_BOOTSTRAP_SERVERS: kafka:9093
       OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://otel-collector:4318/v1/traces
+      TRACING_SAMPLING_PROBABILITY: ${TRACING_SAMPLING_PROBABILITY:-0.1}
     ports:
       - "127.0.0.1:8083:8080"
 
@@ -259,6 +298,7 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:-finflow}
       KAFKA_BOOTSTRAP_SERVERS: kafka:9093
       OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://otel-collector:4318/v1/traces
+      TRACING_SAMPLING_PROBABILITY: ${TRACING_SAMPLING_PROBABILITY:-0.1}
     ports:
       - "127.0.0.1:8085:8080"
 
@@ -283,6 +323,7 @@ services:
       OLLAMA_BASE_URL: http://ollama:11434
       RECONCILIATION_BASE_URL: http://reconciliation-service:8080
       OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://otel-collector:4318/v1/traces
+      TRACING_SAMPLING_PROBABILITY: ${TRACING_SAMPLING_PROBABILITY:-0.1}
     ports:
       - "127.0.0.1:8084:8080"
 
@@ -290,5 +331,6 @@ volumes:
   finflow-postgres-data:
   finflow-redis-data:
   finflow-prometheus-data:
+  finflow-alertmanager-data:
   finflow-grafana-data:
   finflow-ollama-data:

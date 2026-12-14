@@ -1,0 +1,28 @@
+# Alertmanager routes the alerts from infrastructure/prometheus/alerts.yml to one webhook.
+#
+# The receiver URL comes from ALERT_WEBHOOK_URL. Compose reads the variables from the environment with
+# `--config.expand-env`; the default points at the local sink (sink.py) so the path can be seen working.
+route:
+  receiver: webhook
+  group_by: [alertname, application]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    # A stuck money path repeats faster than a capacity warning.
+    - matchers: ['severity="critical"']
+      receiver: webhook
+      repeat_interval: 1h
+
+receivers:
+  - name: webhook
+    webhook_configs:
+      - url: ${ALERT_WEBHOOK_URL}
+        send_resolved: true
+        max_alerts: 20
+
+inhibit_rules:
+  # A down service explains its own error rate and lag; do not page twice for one cause.
+  - source_matchers: ['alertname="FinflowServiceDown"']
+    target_matchers: ['severity=~"warning|critical"']
+    equal: [application]

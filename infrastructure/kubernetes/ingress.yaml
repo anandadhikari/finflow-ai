@@ -1,5 +1,10 @@
-# One entry point: the gateway. It issues tokens today; routing to the services is still done by port, so a
-# call to /api/v1/transactions through the ingress is a 404 until routing exists. See AGENTS.md.
+# One entry point: the gateway. The gateway routes /api/v1 paths to the services itself, so the ingress only has to
+# forward traffic to it.
+#
+# TLS: the certificate comes from the finflow-tls Secret. For a local cluster create a self-signed one:
+#   scripts/deploy/self-signed-tls.sh
+# For a real hostname, replace the Secret with one from cert-manager or your certificate issuer; no other change
+# is needed here.
 #
 # kind:  kubectl apply -f https://raw.githubusercontent.com/kubernetes/ingress-nginx/main/deploy/static/provider/kind/deploy.yaml
 # minikube: minikube addons enable ingress
@@ -12,6 +17,10 @@ metadata:
     nginx.ingress.kubernetes.io/proxy-body-size: 8m
 spec:
   ingressClassName: nginx
+  tls:
+    - hosts:
+        - finflow.local
+      secretName: finflow-tls
   rules:
     - host: finflow.local
       http:

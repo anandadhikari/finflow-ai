@@ -4,6 +4,15 @@ global:
   external_labels:
     environment: local
 
+# Alert rules and the Alertmanager that receives what fires. Both live next to this file.
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
 scrape_configs:
   # The Spring Boot services run on the host (IDE or `mvn spring-boot:run`), so Prometheus in its own
   # container reaches them through Docker Desktop's host address. Every service exposes /actuator/prometheus
