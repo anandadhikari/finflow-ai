@@ -15,10 +15,14 @@ The project could be built, tested and run, but not operated. Four gaps made a r
 
 ## Decision
 
-1. **Alerts live in `infrastructure/prometheus/alerts.yml`** and use only series the services already publish. Seven
-   rules cover service down, 5xx ratio, terminal outbox failure, stuck transactions, settlement latency, consumer lag
-   and dead-letter consumption. Alertmanager routes them to one webhook (`ALERT_WEBHOOK_URL`). A down service
-   inhibits its own downstream alerts, so one cause pages once.
+1. **Alerts live in `infrastructure/prometheus/alerts.yml`** and use only series the services already publish. Five
+   rules cover service down, 5xx ratio, terminal outbox failure, stuck transactions and average settlement latency.
+   Alertmanager routes them to one webhook (`ALERT_WEBHOOK_URL`).
+
+   Two rules from the first draft were removed after a live scrape: the settlement timer publishes no histogram
+   buckets (so the percentile rule could never fire) and the services export no `kafka_*` series (so the lag and
+   dead-letter rules had nothing to read). The settlement rule now uses the mean over 15 minutes. An inhibition rule
+   was also removed, because `up` has no `application` label and the rule therefore suppressed unrelated alerts.
 2. **`deploy.yml` applies the manifests and rolls the six Deployments** to the tag that was pushed. It requires the
    `KUBE_CONFIG` secret and an existing `finflow-secrets` Secret, and it refuses to run without them instead of
    creating a credential.
@@ -43,10 +47,11 @@ The project could be built, tested and run, but not operated. Four gaps made a r
 
 ## Verification
 
-- `promtool check rules` and `promtool check config` pass; Prometheus serves all seven rules at `/api/v1/rules`.
-- Alertmanager accepted a test alert (`202`-class `200` from `/api/v2/alerts`) and the sink printed
-  `ALERT FinflowDeliveryDrill status=firing severity=critical application=transaction-service`, which is the full
-  Prometheus → Alertmanager → receiver path.
+- `promtool check rules` and `promtool check config` pass; Prometheus serves all five rules at `/api/v1/rules`,
+  and every series they read was present in a live query.
+- Two real alerts reached the sink: `FinflowServiceDown` after the notification-service container was stopped, and
+  `FinflowTransactionStuck` from the live metric. The stuck alert is what exposed the inhibition bug: it was
+  suppressed until that rule was removed.
 - `backup.sh` dumped all five databases; `restore.sh` restored `finflow_transaction` into `finflow_transaction_restore`
   and the restored database held the same 5 tables and 5 Flyway history rows as the source.
 - `deploy.yml`, the Ingress and the Ingress TLS block were YAML-checked only. No cluster and no GitHub credential

@@ -21,8 +21,6 @@ receivers:
         send_resolved: true
         max_alerts: 20
 
-inhibit_rules:
-  # A down service explains its own error rate and lag; do not page twice for one cause.
-  - source_matchers: ['alertname="FinflowServiceDown"']
-    target_matchers: ['severity=~"warning|critical"']
-    equal: [application]
+# No inhibition rules. `up` carries no `application` label, so "equal: [application]" compared an absent label with
+# an absent label and suppressed every alert that also lacks one (a firing FinflowServiceDown hid a firing
+# FinflowTransactionStuck on 2026-12-14). Suppressing related alerts needs a service label on both sides first.

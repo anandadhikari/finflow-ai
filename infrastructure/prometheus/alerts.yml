@@ -47,32 +47,22 @@ groups:
           summary: "A transaction has been PROCESSING for more than five minutes"
           description: "The transaction service reported {{ $value }} stuck transaction(s). Nothing changed their state automatically: decide whether to cancel or retry."
 
+      # The settlement timer is a plain timer: Micrometer publishes _sum and _count, not _bucket, unless service
+      # level objectives are configured. This rule therefore uses the mean over a window, not a percentile.
       - alert: FinflowSettlementLatency
         expr: |
-          histogram_quantile(0.95, sum by (le) (rate(finflow_transaction_settlement_seconds_bucket{status="SUCCESS"}[15m]))) > 30
+          sum(rate(finflow_transaction_settlement_seconds_sum{status="SUCCESS"}[15m]))
+            /
+          sum(rate(finflow_transaction_settlement_seconds_count{status="SUCCESS"}[15m]))
+            > 30
         for: 10m
         labels:
           severity: warning
         annotations:
-          summary: "The 95th percentile time from creation to settlement is above 30 s"
-          description: "A customer waits longer than 30 s for a final decision at the 95th percentile."
+          summary: "The average time from creation to settlement is above 30 s"
+          description: "On average a customer waits longer than 30 s for a successful settlement over the last 15 minutes."
 
-  - name: finflow-kafka
-    rules:
-      - alert: FinflowConsumerLag
-        expr: max by (application) (kafka_consumer_fetch_manager_records_lag) > 1000
-        for: 10m
-        labels:
-          severity: warning
-        annotations:
-          summary: "Consumer lag above 1000 records on {{ $labels.application }}"
-          description: "{{ $labels.application }} is not keeping up with its topic. Check the consumer log and the downstream dependency it writes to."
-
-      - alert: FinflowDeadLetter
-        expr: sum by (application) (increase(kafka_consumer_fetch_manager_records_consumed_total{topic=~".*\\.DLT"}[15m])) > 0
-        for: 1m
-        labels:
-          severity: warning
-        annotations:
-          summary: "A consumer wrote to a dead-letter topic"
-          description: "{{ $labels.application }} consumed from {{ $labels.topic }}. Replay is ADMIN-only and audited; check the reason first."
+# No Kafka rules here. The services build their own Kafka consumer and producer factories, so the client metrics are
+# not bound to the registry, and a scrape on 2026-12-14 held no `kafka_*` series at all. Consumer lag and
+# dead-letter consumption are watched with `kafka-consumer-groups.sh` and the DLT replay audit instead. A lag alert
+# needs a Kafka client metrics binding first; adding a rule now would only look like coverage.
