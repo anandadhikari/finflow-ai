@@ -1,7 +1,8 @@
 # Alerts
 
 The services publish their own metrics on `/actuator/prometheus`. `infrastructure/prometheus/alerts.yml` holds the
-rules that turn those series into alerts, and Alertmanager routes what fires to one webhook.
+rules that turn those series into alerts, and Alertmanager routes what fires to a Slack channel. On a machine with
+no Slack URL it routes to the local receiver instead, so the path can still be followed.
 
 Grafana reads the same series. Its lag panel uses `kafka_consumer_fetch_manager_records_lag_max`; the name without
 `_max` is never published, so a panel using it draws nothing.
@@ -74,8 +75,28 @@ docker compose --profile observability up -d prometheus alertmanager alert-sink
 #   docker compose logs -f alert-sink   (what a receiver got)
 ```
 
-`alert-sink` is a small Python receiver in `infrastructure/alertmanager/sink.py`. It prints each alert. Point
-`ALERT_WEBHOOK_URL` at a real receiver to replace it.
+`alert-sink` is a small Python receiver in `infrastructure/alertmanager/sink.py`. It prints each alert.
+
+## Where alerts go
+
+Two Alertmanager configs exist, and Compose picks one at start:
+
+| File | Used when | Receiver |
+|---|---|---|
+| `alertmanager.yml` | `SLACK_WEBHOOK_URL` is set | Slack, with the URL rendered into a temporary copy at start |
+| `alertmanager-local.yml` | `SLACK_WEBHOOK_URL` is empty | `alert-sink` through `ALERT_WEBHOOK_URL` |
+
+Both files hold the same route and the same inhibition rule; only the receiver differs.
+`scripts/observability/check-alerts.sh` validates both with `amtool check-config`, so a broken route or a missing
+inhibition rule fails in CI.
+
+The receiver must be Slack's own type. A Slack incoming webhook accepts its own payload, not the Alertmanager
+notification JSON, so a plain `webhook_configs` entry pointed at a Slack URL is rejected with `invalid_payload`.
+Set the URL in your private env file, never in the repository:
+
+```bash
+SLACK_WEBHOOK_URL=https://hooks.slack.com/services/...
+```
 
 ## Order of investigation
 
@@ -103,5 +124,9 @@ docker compose --profile observability up -d prometheus alertmanager alert-sink
 - `FinflowHighErrorRate` fired from a real failure: PostgreSQL was paused, every request through the gateway got
   `503`, and the sink printed it for `transaction-service` and `api-gateway` (`ALERT FinflowHighErrorRate
   status=firing severity=warning`). After the database was unpaused, three requests answered `200` again.
+- Alerts reached a real Slack channel on 2026-12-14: with `SLACK_WEBHOOK_URL` set and the six services stopped,
+  all six `FinflowServiceDown` alerts appeared in Alertmanager with an `application` label, and Alertmanager
+  reported `alertmanager_notifications_total{integration="slack"} 6` with every
+  `alertmanager_notifications_failed_total` series still at 0.
 - Not exercised live: `FinflowOutboxPublishFailed`, `FinflowSettlementLatency` and `FinflowConsumerLag`. Their series
   exist, their expressions return values, and all three are covered by the rule tests.

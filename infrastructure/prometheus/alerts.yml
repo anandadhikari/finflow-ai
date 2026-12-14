@@ -1,7 +1,8 @@
 # Alert rules for the FinFlow services. Prometheus loads this file through prometheus.yml.
 #
 # Every rule uses a series the services already publish; none of them is invented. Alertmanager routes what
-# fires here to ALERT_WEBHOOK_URL (see infrastructure/alertmanager/alertmanager.yml).
+# fires here to a Slack channel, or to the local receiver when no Slack URL is set (see
+# infrastructure/alertmanager/).
 groups:
   - name: finflow-availability
     rules:

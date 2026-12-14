@@ -17,8 +17,8 @@ The project could be built, tested and run, but not operated. Four gaps made a r
 
 1. **Alerts live in `infrastructure/prometheus/alerts.yml`** and use only series the services actually export.
    Seven rules cover service down, 5xx ratio, terminal outbox failure, stuck transactions, average settlement
-   latency, consumer lag and dead-letter publications. Alertmanager routes them to one webhook
-   (`ALERT_WEBHOOK_URL`).
+   latency, consumer lag and dead-letter publications. Alertmanager routes them to a Slack channel
+   (`SLACK_WEBHOOK_URL`), or to the local receiver when no Slack URL is set.
 
    Three corrections came from checking the rules against a live scrape: the settlement timer publishes no histogram
    buckets, so the percentile rule became a mean over 15 minutes; Spring Boot's Kafka metrics auto-configuration
@@ -42,8 +42,13 @@ The project could be built, tested and run, but not operated. Four gaps made a r
 
 ## Consequences
 
-- Alertmanager has no environment substitution, so its config is rendered from `ALERT_WEBHOOK_URL` into a temporary
-  copy at container start. That is one `sed` line in Compose, not a template engine.
+- Alertmanager has no environment substitution, so its config is rendered from `SLACK_WEBHOOK_URL` (or
+  `ALERT_WEBHOOK_URL`) into a temporary copy at container start. That is one `sed` line in Compose, not a template
+  engine.
+- Two Alertmanager configs exist because the receiver type differs: Slack's incoming webhook rejects the
+  Alertmanager notification JSON with `invalid_payload`, so the Slack path uses `slack_configs` and the local path
+  keeps `webhook_configs`. The route and the inhibition rule are repeated in both, and `check-alerts.sh` validates
+  both, so a change in one that is missing from the other fails CI.
 - `alert-sink` exists so the delivery path can be seen working locally. It prints alerts and stores nothing; it is
   not a delivery channel.
 - The deploy workflow assumes one namespace and a forward-only schema. A rollback is an image rollback; a migration

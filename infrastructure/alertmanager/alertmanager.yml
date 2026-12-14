@@ -1,9 +1,15 @@
-# Alertmanager routes the alerts from infrastructure/prometheus/alerts.yml to one webhook.
+# Alertmanager routes the alerts from infrastructure/prometheus/alerts.yml to a Slack channel.
 #
-# The receiver URL comes from ALERT_WEBHOOK_URL. Compose reads the variables from the environment with
-# `--config.expand-env`; the default points at the local sink (sink.py) so the path can be seen working.
+# Compose renders the receiver URL from SLACK_WEBHOOK_URL into a temporary copy of this file before the binary
+# starts, because Alertmanager has no environment substitution. Without a Slack URL the stack uses
+# alertmanager-local.yml instead, which sends to the local receiver (sink.py), so the alert path can still be
+# followed on a machine with no Slack workspace.
+#
+# Slack's incoming webhook accepts its own payload shape, not the Alertmanager notification JSON. A plain webhook
+# receiver pointed at a Slack URL is rejected with `invalid_payload`; the `slack_configs` receiver posts the shape
+# Slack expects.
 route:
-  receiver: webhook
+  receiver: slack
   group_by: [alertname, application]
   group_wait: 30s
   group_interval: 5m
@@ -11,15 +17,19 @@ route:
   routes:
     # A stuck money path repeats faster than a capacity warning.
     - matchers: ['severity="critical"']
-      receiver: webhook
+      receiver: slack
       repeat_interval: 1h
 
 receivers:
-  - name: webhook
-    webhook_configs:
-      - url: ${ALERT_WEBHOOK_URL}
+  - name: slack
+    slack_configs:
+      - api_url: ${SLACK_WEBHOOK_URL}
         send_resolved: true
-        max_alerts: 20
+        title: '{{ if eq .Status "firing" }}FIRING{{ else }}RESOLVED{{ end }}: {{ .CommonLabels.alertname }} ({{ .CommonLabels.application }})'
+        text: >-
+          {{ range .Alerts }}{{ .Annotations.summary }}.
+          {{ .Annotations.description }}
+          {{ end }}
 
 inhibit_rules:
   # A down service explains its own error rate and lag: page once for the cause, not for every symptom.

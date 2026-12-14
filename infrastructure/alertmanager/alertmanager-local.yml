@@ -1,0 +1,30 @@
+# Alertmanager for a machine with no Slack workspace: every alert goes to the local receiver (sink.py), which
+# prints it. Compose uses this file when SLACK_WEBHOOK_URL is empty, and alertmanager.yml when it is set.
+#
+# The route and the inhibition rule must stay identical to alertmanager.yml; only the receiver differs.
+# `scripts/observability/check-alerts.sh` validates both files, so a change in one that is missing from the other is
+# caught before a notification is lost.
+route:
+  receiver: webhook
+  group_by: [alertname, application]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    # A stuck money path repeats faster than a capacity warning.
+    - matchers: ['severity="critical"']
+      receiver: webhook
+      repeat_interval: 1h
+
+receivers:
+  - name: webhook
+    webhook_configs:
+      - url: ${ALERT_WEBHOOK_URL}
+        send_resolved: true
+        max_alerts: 20
+
+inhibit_rules:
+  # A down service explains its own error rate and lag: page once for the cause, not for every symptom.
+  - source_matchers: ['alertname="FinflowServiceDown"']
+    target_matchers: ['severity=~"warning|critical"']
+    equal: [application]

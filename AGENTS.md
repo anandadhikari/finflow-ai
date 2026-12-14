@@ -755,6 +755,16 @@ fails all ten) and, with `FINFLOW_EVAL_LIVE=true`, reports point agreement. llam
 as a miss (`docs/evaluation/reports/2026-12-14-labelled-qa-10.json`). The reference answers are a draft written
 from the facts and are not reviewed yet, so the figure is agreement with a draft label set, not accuracy.
 
+**2026-12-14 — Alerts reach a real Slack channel:** the webhook receiver could not post to Slack, because a Slack
+incoming webhook rejects the Alertmanager notification JSON with `invalid_payload`. `alertmanager.yml` now uses
+Slack's own receiver type with `SLACK_WEBHOOK_URL`, and `alertmanager-local.yml` keeps the `webhook` path to
+`alert-sink` for a machine with no Slack workspace; Compose picks the file and renders the URL with the same `sed`
+line as before. `check-alerts.sh` now runs `amtool check-config` over both files, so the two copies of the route and
+the inhibition rule cannot drift unseen. Checked live with the six services stopped: all six `FinflowServiceDown`
+alerts reached Alertmanager with an `application` label, `alertmanager_notifications_total{integration="slack"}`
+reached 6, and every `alertmanager_notifications_failed_total` series stayed at 0. The URL lives only in the
+private env file, never in the repository.
+
 ### Decision log
 _Record key decisions here and as ADRs in `docs/decisions/`._
 
