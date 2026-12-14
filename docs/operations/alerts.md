@@ -5,9 +5,6 @@ rules that turn those series into alerts, and Alertmanager routes what fires to 
 
 ## The rules
 
-Every rule below was checked against a live scrape on 2026-12-14: the series it reads was present in Prometheus, or
-the rule was changed or removed.
-
 | Alert | Series it reads | Fires when | Severity |
 |---|---|---|---|
 | `FinflowServiceDown` | `up{job="finflow-services"}` | A scrape has failed for 2 minutes | critical |
@@ -15,20 +12,42 @@ the rule was changed or removed.
 | `FinflowOutboxPublishFailed` | `finflow_outbox_failed_total` | Any row reached terminal `FAILED` in the last 15 minutes | critical |
 | `FinflowTransactionStuck` | `finflow_transaction_stuck_total` | The monitor saw a `PROCESSING` row older than `PT5M` | warning |
 | `FinflowSettlementLatency` | `finflow_transaction_settlement_seconds_sum` / `_count` | The **average** creation → settlement time is above 30 s | warning |
+| `FinflowConsumerLag` | `kafka_consumer_fetch_manager_records_lag_max` | A consumer is more than 1000 records behind for 10 minutes | warning |
+| `FinflowDeadLetter` | `finflow_kafka_deadletter_total` | Any record was parked on a dead-letter topic in the last 15 minutes | warning |
 
-Two corrections came out of that check:
+## Why the Kafka metrics needed work
 
-- The settlement rule first used `histogram_quantile` over `..._bucket`. A plain Micrometer timer publishes `_sum`,
-  `_count` and `_max` only, so the bucket series did not exist and the rule could never fire. It now compares the
-  mean of the `SUCCESS` settlements over 15 minutes. A percentile needs service-level objectives on the timer first.
-- Two Kafka rules (consumer lag, dead-letter consumption) were removed. The services build their own Kafka consumer
-  and producer factories, so the Kafka client metrics are not bound to the registry, and a scrape held no `kafka_*`
-  series at all. Watch lag with `kafka-consumer-groups.sh` and dead letters with the audited replay endpoints until a
-  metrics binding exists. A rule that reads a series nobody exports is not coverage.
+Spring Boot's Kafka metrics auto-configuration only attaches the Micrometer listener to the producer and consumer
+factories **it** creates. These services build their own, so a scrape on 2026-12-14 held no `kafka_*` series and the
+lag rule could not fire. Each service's `KafkaConfig` now adds `MicrometerProducerListener` and
+`MicrometerConsumerListener` to the factory it builds, so the client metrics reach the registry.
 
-`FinflowServiceDown` has no inhibition rule any more. The first version inhibited other alerts with the same
-`application` label, but `up` carries no `application`, so "equal on a missing label" suppressed every alert that
-also lacked one — a firing `FinflowServiceDown` hid a real `FinflowTransactionStuck` on 2026-12-14.
+Two labels matter:
+
+- Kafka publishes lag as `records_lag_max`, a per-consumer maximum across partitions — not `records_lag`, and not
+  per topic.
+- Kafka's own metrics carry **no topic label**, so nothing native can say "a record went to
+  transaction-events.DLT". The services count each dead-letter publication themselves in
+  `finflow.kafka.deadletter`, tagged with `source_topic`. The counter is registered at zero at startup, because a
+  counter that first appears holding 1 gives `increase()` nothing to compare and the first dead letter would stay
+  silent.
+
+The settlement rule compares the mean, not a percentile: a plain Micrometer timer publishes `_sum`, `_count` and
+`_max`, so a `histogram_quantile` over `_bucket` could never fire. A percentile needs service-level objectives on the
+timer first.
+
+## Rule tests
+
+`infrastructure/prometheus/tests/alerts_test.yml` feeds synthetic series through the real rules with `promtool test
+rules` and asserts which alerts fire and which stay silent. It covers the lag and dead-letter rules, including the
+quiet case below the threshold.
+
+```bash
+scripts/observability/check-alerts.sh     # promtool check rules + check config + test rules
+```
+
+The same script runs in CI (`test.yml`, job `alerts`), so a renamed series or a wrong threshold fails the build
+instead of leaving a rule that can never fire.
 
 ## Running it locally
 
@@ -51,19 +70,20 @@ docker compose --profile observability up -d prometheus alertmanager alert-sink
    `{"eventIds": ["..."]}` and an ADMIN token.
 2. **Stuck transaction** — nothing changed it automatically, by design. Decide cancel or retry; the payment may
    still arrive.
-3. **Settlement latency** — check that the payment service still gets gateway answers, then the consumer lag with
-   `kafka-consumer-groups.sh`.
+3. **Consumer lag** — check the downstream database first, then the consumer log.
 4. **Dead letter** — read the consumer's error, fix the cause, then replay with the ADMIN endpoint. Replay is
    audited and idempotent by event id.
 
 ## What was verified
 
-- `promtool check rules` and `promtool check config` pass; Prometheus serves the five rules at `/api/v1/rules`.
-- Every series in the table was present in a live Prometheus query on 2026-12-14.
-- Two real alerts reached the sink: `FinflowServiceDown` after the notification-service container was stopped
-  (`ALERT FinflowServiceDown status=firing severity=critical`), and `FinflowTransactionStuck` from the live metric
-  (`ALERT FinflowTransactionStuck status=firing severity=warning`). The second one was first suppressed by the
-  inhibition rule above; it arrives once the rule is gone.
-- Not exercised: `FinflowHighErrorRate`, `FinflowOutboxPublishFailed` and `FinflowSettlementLatency` firing. Their
-  series exist and their expressions return values (0 failures, 1.51 s average settlement on the local data), but no
-  live failure produced them.
+- `promtool check rules`, `check config` and `test rules` pass; Prometheus serves all seven rules at `/api/v1/rules`.
+- The Kafka client metrics appear on a live scrape for all four consumers (`..._records_lag_max` at 0), and
+  `finflow_kafka_deadletter_total` is present at 0 on transaction, payment, reconciliation and notification.
+- Real alerts that reached the sink:
+  - `FinflowServiceDown` after the notification-service container was stopped;
+  - `FinflowTransactionStuck` from the live metric;
+  - `FinflowDeadLetter` after one malformed record was published to `transaction-events` and both consumers parked
+    it: `ALERT FinflowDeadLetter status=firing severity=warning application=reconciliation-service`.
+- Not exercised: `FinflowHighErrorRate`, `FinflowOutboxPublishFailed`, `FinflowSettlementLatency` and
+  `FinflowConsumerLag` firing from a live condition. Their series exist, their expressions return values, and the
+  lag and dead-letter rules are covered by the rule tests.

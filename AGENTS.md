@@ -705,14 +705,20 @@ requires the event to be processed exactly once after the broker returns.
 **2026-12-14 — Release operations, a startup defect and two measurements:** rebuilding all six images for a release
 found a real defect: `notification-service` had no `Clock` bean while its outbox publisher and retention job both
 need one, so the service could not start. `notification/config/ClockConfig` fixes it and the module's four tests
-(including `BrokerDropRecoveryIntegrationTest`) pass. `infrastructure/prometheus/alerts.yml` adds five rules over
-series the services already publish (service down, 5xx ratio, terminal outbox failure, stuck transactions, average
-settlement latency); Alertmanager routes them to one webhook, and `alert-sink` prints what arrives so the path can
-be followed locally. Every series was checked against a live scrape: the settlement rule now uses the mean because
-a plain timer publishes no `_bucket` series, and the two Kafka rules were removed because the services export no
-`kafka_*` series at all. An inhibition rule was removed too: `up` has no `application` label, so it suppressed
-unrelated alerts. Two real alerts reached the sink — `FinflowServiceDown` after the notification container was
-stopped, and `FinflowTransactionStuck` from the live metric. `deploy.yml` applies the manifests and rolls
+(including `BrokerDropRecoveryIntegrationTest`) pass. `infrastructure/prometheus/alerts.yml` adds seven rules over
+series the services export (service down, 5xx ratio, terminal outbox failure, stuck transactions, average
+settlement latency, consumer lag, dead-letter publications); Alertmanager routes them to one webhook, and
+`alert-sink` prints what arrives so the path can be followed locally. Every series was checked against a live
+scrape. That check changed three things: the settlement rule now uses the mean because a plain timer publishes no
+`_bucket` series; Spring Boot's Kafka metrics auto-configuration skips factories the application builds, so each of
+the four Kafka services now adds `MicrometerProducerListener`/`MicrometerConsumerListener` to its own factories; and
+since Kafka metrics carry no topic label, each service counts dead-letter publications in
+`finflow.kafka.deadletter`, registered at zero at startup. An inhibition rule was removed too: `up` has no
+`application` label, so it suppressed unrelated alerts. `promtool test rules` covers the lag and dead-letter rules
+(`infrastructure/prometheus/tests/alerts_test.yml`, run by `scripts/observability/check-alerts.sh` in CI), and three
+real alerts reached the sink: `FinflowServiceDown` after stopping the notification container,
+`FinflowTransactionStuck` from the live metric, and `FinflowDeadLetter` after a malformed record was published to
+`transaction-events`. `deploy.yml` applies the manifests and rolls
 the six Deployments to a tag, refusing to run without `KUBE_CONFIG` or the `finflow-secrets` Secret.
 `scripts/database/backup.sh` dumps all five databases and `restore.sh` restores one into a scratch database. The
 Ingress now terminates TLS with the `finflow-tls` Secret and `scripts/deploy/self-signed-tls.sh` creates one for a

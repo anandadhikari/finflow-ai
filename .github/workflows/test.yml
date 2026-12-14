@@ -35,3 +35,14 @@ jobs:
           name: surefire-reports
           path: '**/target/surefire-reports/*'
           retention-days: 7
+
+  alerts:
+    name: promtool check + alert rule tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # The rule tests feed synthetic series into the real rules and assert the alerts fire, so a rule that reads a
+      # series nobody exports fails here instead of silently never firing.
+      - name: Check and test the alert rules
+        run: bash scripts/observability/check-alerts.sh

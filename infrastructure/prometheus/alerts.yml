@@ -62,7 +62,26 @@ groups:
           summary: "The average time from creation to settlement is above 30 s"
           description: "On average a customer waits longer than 30 s for a successful settlement over the last 15 minutes."
 
-# No Kafka rules here. The services build their own Kafka consumer and producer factories, so the client metrics are
-# not bound to the registry, and a scrape on 2026-12-14 held no `kafka_*` series at all. Consumer lag and
-# dead-letter consumption are watched with `kafka-consumer-groups.sh` and the DLT replay audit instead. A lag alert
-# needs a Kafka client metrics binding first; adding a rule now would only look like coverage.
+  - name: finflow-kafka
+    rules:
+      # The services add the Micrometer listener to their own consumer factories, so the Kafka client metrics are
+      # bound to the registry. Kafka publishes the lag as a per-consumer maximum across partitions.
+      - alert: FinflowConsumerLag
+        expr: max by (application) (kafka_consumer_fetch_manager_records_lag_max) > 1000
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Consumer lag above 1000 records on {{ $labels.application }}"
+          description: "{{ $labels.application }} is not keeping up with its topic. Check the consumer log and the downstream dependency it writes to."
+
+      # Kafka's own metrics carry no topic label, so the services count each dead-letter publication in
+      # finflow.kafka.deadletter, tagged with the topic the record came from.
+      - alert: FinflowDeadLetter
+        expr: sum by (application, source_topic) (increase(finflow_kafka_deadletter_total[15m])) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "A record from {{ $labels.source_topic }} was parked on a dead-letter topic"
+          description: "{{ $labels.application }} could not process a record and published it to the dead-letter topic. Replay is ADMIN-only and audited; find the cause first."

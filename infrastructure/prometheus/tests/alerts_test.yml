@@ -1,0 +1,52 @@
+# Rule tests for the Kafka alerts in ../alerts.yml.
+#
+#   scripts/observability/check-alerts.sh
+#
+# Each case feeds synthetic series through the real rule and asserts that the alert fires at one time and is silent
+# at another. The series names and labels are copied from a live scrape of the four Kafka consumers (2026-12-14), so
+# a rename in the services or in Micrometer fails here instead of leaving a rule that can never fire.
+rule_files:
+  - ../alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: consumer lag fires above the threshold and stays silent below it
+    interval: 1m
+    input_series:
+      - series: 'kafka_consumer_fetch_manager_records_lag_max{application="payment-service",client_id="consumer-payment-service-1"}'
+        values: '0x2 2000x22'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: FinflowConsumerLag
+        exp_alerts: []
+      - eval_time: 13m
+        alertname: FinflowConsumerLag
+        exp_alerts:
+          # max by (application) drops client_id, so the alert carries only the service.
+          - exp_labels:
+              application: payment-service
+              severity: warning
+            exp_annotations:
+              summary: 'Consumer lag above 1000 records on payment-service'
+              description: 'payment-service is not keeping up with its topic. Check the consumer log and the downstream dependency it writes to.'
+
+  - name: a dead-letter publication fires, and nothing fires while no record is parked
+    interval: 1m
+    input_series:
+      - series: 'finflow_kafka_deadletter_total{application="payment-service",source_topic="transaction-events"}'
+        values: '0x5 1x15'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: FinflowDeadLetter
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: FinflowDeadLetter
+        exp_alerts:
+          - exp_labels:
+              application: payment-service
+              source_topic: transaction-events
+              severity: warning
+            exp_annotations:
+              summary: 'A record from transaction-events was parked on a dead-letter topic'
+              description: 'payment-service could not process a record and published it to the dead-letter topic. Replay is ADMIN-only and audited; find the cause first.'
