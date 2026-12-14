@@ -598,9 +598,11 @@ score (ADR 0025).
 Milestone 19 implementation is complete except deliberate scope decisions and external verification: PDF
 ingestion (PDFBox, ADR 0020), exception assignment/`IGNORED` (ADR 0021), the remaining consumer DLT replay
 endpoints (ADR 0022) and the implementation backlog (ADR 0024) are implemented and tested. Refresh revocation and
-RS256 or an external IdP are deliberate scope decisions (ADR 0023); chaos/canary exercise and the inspected
-trace remain external.
-**Last updated:** _2026-12-13 — live AI evaluation with prompt v3 (see the entry below)._
+RS256 or an external IdP are deliberate scope decisions (ADR 0023); the chaos/canary exercise on a cluster remains
+external. Release operations — alerts with Alertmanager routing, a deploy workflow, per-database backup/restore and
+TLS on the Ingress — are documented in `docs/operations/` (ADR 0028).
+**Last updated:** _2026-12-14 — release operations, the missing notification Clock bean, endpoint latency and a
+second live evaluation (see the last entry below)._
 
 **2026-12-08 — Milestone 17:** the reconciliation service publishes `ReconciliationExceptionOpened`
 through its own outbox (Flyway `V3`), and the new `notification-service` consumes it in group
@@ -700,6 +702,26 @@ four, so `PUBLISHED` rows in every service expire after `P7D`. `BrokerDropRecove
 notification service pauses the Kafka container while the listeners start, confirms that nothing is consumed, and
 requires the event to be processed exactly once after the broker returns.
 
+**2026-12-14 — Release operations, a startup defect and two measurements:** rebuilding all six images for a release
+found a real defect: `notification-service` had no `Clock` bean while its outbox publisher and retention job both
+need one, so the service could not start. `notification/config/ClockConfig` fixes it and the module's four tests
+(including `BrokerDropRecoveryIntegrationTest`) pass. `infrastructure/prometheus/alerts.yml` adds seven rules over
+series the services already publish (service down, 5xx ratio, terminal outbox failure, stuck transactions,
+settlement latency, consumer lag, dead-letter consumption); Alertmanager routes them to one webhook, and
+`alert-sink` prints what arrives so the path can be followed locally. `deploy.yml` applies the manifests and rolls
+the six Deployments to a tag, refusing to run without `KUBE_CONFIG` or the `finflow-secrets` Secret.
+`scripts/database/backup.sh` dumps all five databases and `restore.sh` restores one into a scratch database. The
+Ingress now terminates TLS with the `finflow-tls` Secret and `scripts/deploy/self-signed-tls.sh` creates one for a
+local cluster. Three retention-job unit tests were added (payment, reconciliation, notification). Measured on one
+host: `POST /api/v1/ai/investigations` takes a median 13.88 s end to end over nine calls through the gateway, with
+the first call exceeding the 20 s chat timeout and returning the deterministic fallback
+(`docs/performance/ai-2026-12-14.md`); a second live evaluation over corpus `2026-12-12.6` passed 10/12 cases with
+0 grounding violations and 0 rejected answers, 79.1 s of model time in total
+(`docs/evaluation/reports/2026-12-14-llama3.2-prompt-v3-corpus-6.json`). All six services then ran together in
+Compose, and one trace held the gateway → transaction HTTP spans, `outbox.publish TransactionCreated`, the
+`transaction-events`/`payment-events` sends and the consumer spans of payment, reconciliation and transaction,
+which closes the trace-continuity gap. See ADR 0028 and `docs/operations/`.
+
 ### Decision log
 _Record key decisions here and as ADRs in `docs/decisions/`._
 
@@ -719,6 +741,7 @@ _Record key decisions here and as ADRs in `docs/decisions/`._
 | 2026-12-06 | Observability is one shared module (`common/observability`) with Micrometer, Prometheus, the OpenTelemetry tracing bridge and the OTLP exporter; metrics are the runtime's own series with an `application` tag, `/actuator/prometheus` is unauthenticated inside the network, and tracing samples via `TRACING_SAMPLING_PROBABILITY`. | §13 requires Prometheus/Grafana/OpenTelemetry, and duplicating the wiring per service would drift. Hand-written counters would be invented metrics (rule 9); the scraper cannot present a token, so the actuator paths are permitted and the ingress restricts them (ADR 0009). |
 | 2026-12-06 | Redis holds coordination state only (the gateway's one-minute rate-limit window) and the gateway **fails open** when Redis is down; financial reads are not cached. Resilience4j guards the payment adapter through `PaymentGatewayClient`: exceptions are rethrown while the circuit is closed (so Kafka retries still work) and an open circuit returns a declined `GATEWAY_UNAVAILABLE` result. _The open-circuit sentence is superseded by the transient-failure decision above (ADR 0008 revision)._ | §3.2 limits Redis to caching and short-lived coordination, and a stale financial status is worse than an extra query. A `@CircuitBreaker` fallback would have converted every timeout into a non-retryable failure, breaking the outbox/Kafka recovery path. See ADR 0008. |
 | 2026-12-06 | A lost database connection returns `503` (`DataAccessResourceFailureException`, `CannotCreateTransactionException`) instead of the catch-all `500`. | §12 requires the service to fail gracefully when PostgreSQL is unavailable; `503` tells a client to retry, `500` reads as a bug, and the response keeps the one error shape. |
+| 2026-12-14 | Alerts are Prometheus rules over existing series, routed through Alertmanager to one webhook; releases run through a `deploy.yml` workflow that needs `KUBE_CONFIG` and an existing `finflow-secrets`; backups are one `pg_dump` per database with a restore-into-scratch rule; the Ingress terminates TLS with the `finflow-tls` Secret. | Metrics without an alert are decoration, and a hand-run deploy leaves no record of what shipped. Per-database dumps follow rule 2, and a scratch restore is the only honest way to claim a backup works. Alertmanager has no env substitution, so Compose renders the receiver URL into a temporary copy at start. See ADR 0028 and `docs/operations/`. |
 | 2026-12-06 | Exception resolution writes `resolution_notes`/`resolved_by`/`resolved_at` on the exception row, happens once (`409` afterwards), and is guarded by `@Version`. The operator comes from `X-Operator-Id` until JWT exists. | Rule 11 of §11 needs resolution audited; a write-once row is the smallest honest audit trail. The header is an identity placeholder, not authorization, and is documented as such. See ADR 0005. |
 
 | 2026-12-07 | Gateway routing uses **Spring Cloud Gateway Server MVC** (`spring-cloud-starter-gateway-server-webmvc`, Spring Cloud 2025.0.3) inside the existing servlet gateway; the Kubernetes Ingress forwards external traffic only to the gateway, and backend Services are ClusterIP. | The gateway is already a Spring MVC servlet app with servlet security and a Redis rate limiter, so the MVC variant adds routing without a WebFlux rewrite. Spring Cloud 2025.0.x is the release train for Boot 3.5.x; the gateway owns authentication, filters, rate limiting and correlation ids, while the Ingress owns external entry and TLS. Backends must not be reachable directly, so only the gateway is exposed. See ADR 0011. |

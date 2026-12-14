@@ -51,19 +51,24 @@ Verified on 2026-12-06 with `mvn clean verify` (see **Testing** for what actuall
 - **CI workflows** (`.github/workflows`): package, `mvn verify` and a GHCR image matrix; they have run green on
   the remote `main` branch
 - **Documentation**: `docs/architecture/README.md` (Mermaid: containers, event flow, saga, reconciliation, outbox,
-  deployment) and `docs/api/README.md` (every implemented endpoint, auth, roles, error shape)
+  deployment), `docs/api/README.md` (every implemented endpoint, auth, roles, error shape) and `docs/operations/`
+  (alerts, releases, backup/restore, secrets, TLS)
+- **Operations**: Prometheus alert rules with Alertmanager routing (ADR 0028), a deploy workflow, per-database
+  backup/restore scripts and TLS on the Ingress
 
 Implemented in the backlog pass: audited outbox requeue for all three producers, cancellation of `PROCESSING`
 transactions plus a user-initiated refund API for settled ones, `notification-events` delivery receipts, real
 webhook/Spring Mail delivery adapters, `settlement-events` totals, deterministic aggregate AI questions, quoted
 CSV fields with header reordering, `docs/database/`, and graceful shutdown (ADR 0024).
 
-Not done or not yet exercised: AI answer accuracy against a live model (the evaluation harness exists and CI runs
-its contract and grounding checks over a versioned corpus — see `docs/evaluation/README.md`), token
-refresh/revocation, and general caching (Redis holds coordination state only — see ADR 0008). Reconciliation batch throughput is measured (see
-**Performance**). The Kubernetes
-manifests have been applied and verified on a local minikube cluster, and the CI workflows have run green on the
-remote.
+Not done or not yet exercised: AI answer **accuracy** as a number (the harness scores a versioned corpus rubric and
+grounding — the last live run passed 10/12 with 0 grounding violations — but the rubric is a completeness proxy, see
+`docs/evaluation/README.md`), token refresh/revocation (ADR 0023), and general caching (Redis holds coordination
+state only — see ADR 0008). Broker-drop and canary exercises need a cluster. Measured: reconciliation batch
+throughput, load tests, and the AI investigation endpoint (median 13.88 s end to end,
+`docs/performance/ai-2026-12-14.md`). The Kubernetes manifests have been applied and verified on a local minikube
+cluster, the CI workflows have run green on the remote, and releases, alerts, backups and TLS are documented in
+`docs/operations/` (ADR 0028).
 
 ## Architecture of what exists
 
@@ -743,8 +748,9 @@ kept in step with the code rather than being an aspiration.
   trace holds the gateway → transaction HTTP spans. The inspection found that the outbox publisher starts a new
   trace, so the request and the event are not in one trace. Evidence and limits:
   `docs/observability/end-to-end-trace-2026-12-13.md`.
-- The other services still need a rebuild/redeploy to pick up the Hikari pool cap and the HPA `maxReplicas`
-  changes; only transaction-service was rebuilt for the connection-budget verification.
+- ~~The other services still need a rebuild to pick up the Hikari pool cap~~ — all six images were rebuilt from the
+  current code on 2026-12-14 and the Compose stack started with `maximum-pool-size: ${DB_POOL_MAX:5}` in every
+  service; the HPA `maxReplicas` values are in `infrastructure/kubernetes/hpa.yaml`.
 
 **Description:** Close the gaps that currently make documented guarantees (DLQ, distributed tracing) only
 partially true, and turn "YAML-validated" into "verified on a real cluster." Highest value-per-effort slice;
@@ -902,8 +908,9 @@ Milestones 16–18 are solid. Items are independent and can be taken one at a ti
 - HS256 shared secret → RS256 or an external IdP — **deferred with ADR 0023**; a coordinated decoder, secret and
   test change, not a local edit.
 - Chaos / failure-injection tests (pod kill, broker drop, verification of outbox + exactly-once) — **pod-kill and
-  rolling-update recovery were verified in Milestone 16**; broker-drop and exactly-once under injected failure
-  remain unexercised because the local cluster is unavailable.
+  rolling-update recovery were verified in Milestone 16**, and the broker-drop / exactly-once case is covered by
+  `BrokerDropRecoveryIntegrationTest` against a paused Kafka container in Compose; the Kubernetes variant remains
+  unexercised because no cluster is available here.
 - Blue/green or canary deploy manifests plus a rollback runbook — **manifests and runbook added** under
   `infrastructure/kubernetes/canary/`; YAML parsed, but not applied because no cluster is available.
 - Remaining implementation backlog — **done (ADR 0024)**: audited outbox requeue in all three producers;

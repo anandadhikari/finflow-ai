@@ -1,0 +1,53 @@
+# ADR 0028 — Release operations: alerts, deploy, backup and TLS
+
+- **Date:** 2026-12-14
+- **Status:** Accepted
+
+## Context
+
+The project could be built, tested and run, but not operated. Four gaps made a release unsafe:
+
+1. Metrics were collected and drawn on a dashboard, and nothing turned them into an alert. A `FAILED` outbox row, a
+   stuck transaction or a dead service produced a WARN line in a log that nobody reads at night.
+2. Images were published to GHCR on a tag, and the cluster was updated by hand. There was no release step in CI.
+3. No database backup existed, and Flyway is forward-only, so a bad migration had no way back.
+4. The Ingress had no certificate, so a public hostname could only be served over plain HTTP.
+
+## Decision
+
+1. **Alerts live in `infrastructure/prometheus/alerts.yml`** and use only series the services already publish. Seven
+   rules cover service down, 5xx ratio, terminal outbox failure, stuck transactions, settlement latency, consumer lag
+   and dead-letter consumption. Alertmanager routes them to one webhook (`ALERT_WEBHOOK_URL`). A down service
+   inhibits its own downstream alerts, so one cause pages once.
+2. **`deploy.yml` applies the manifests and rolls the six Deployments** to the tag that was pushed. It requires the
+   `KUBE_CONFIG` secret and an existing `finflow-secrets` Secret, and it refuses to run without them instead of
+   creating a credential.
+3. **Backups are per database**, because each service owns one database. `scripts/database/backup.sh` writes a
+   custom-format `pg_dump` plus SHA-256 checksums; `restore.sh` restores one database and creates it when missing.
+   The runbook requires a restore into a scratch database before a restore over a live one.
+4. **The Ingress terminates TLS with the `finflow-tls` Secret.** A local cluster uses a self-signed certificate from
+   `scripts/deploy/self-signed-tls.sh`; a real hostname puts a proper certificate in the same Secret name and needs no
+   manifest change.
+
+## Consequences
+
+- Alertmanager has no environment substitution, so its config is rendered from `ALERT_WEBHOOK_URL` into a temporary
+  copy at container start. That is one `sed` line in Compose, not a template engine.
+- `alert-sink` exists so the delivery path can be seen working locally. It prints alerts and stores nothing; it is
+  not a delivery channel.
+- The deploy workflow assumes one namespace and a forward-only schema. A rollback is an image rollback; a migration
+  needs the add → deploy → remove pattern.
+- TLS at the Ingress leaves cluster-internal traffic in plain HTTP. That is acceptable for a single-namespace
+  deployment and is recorded, not hidden.
+- The `finflow-secrets` Secret is created out of band. CI checks that it exists; it never prints or creates it.
+
+## Verification
+
+- `promtool check rules` and `promtool check config` pass; Prometheus serves all seven rules at `/api/v1/rules`.
+- Alertmanager accepted a test alert (`202`-class `200` from `/api/v2/alerts`) and the sink printed
+  `ALERT FinflowDeliveryDrill status=firing severity=critical application=transaction-service`, which is the full
+  Prometheus → Alertmanager → receiver path.
+- `backup.sh` dumped all five databases; `restore.sh` restored `finflow_transaction` into `finflow_transaction_restore`
+  and the restored database held the same 5 tables and 5 Flyway history rows as the source.
+- `deploy.yml`, the Ingress and the Ingress TLS block were YAML-checked only. No cluster and no GitHub credential
+  were available here, so neither deploy nor a TLS handshake was observed.

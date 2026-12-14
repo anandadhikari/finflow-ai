@@ -100,8 +100,17 @@ accepted wording.
 
 The same report holds the first measured model latency: the 12 `/api/chat` calls took 89.4 s in total, with a
 minimum of 4.1 s, a median of 7.4 s and a maximum of 14.7 s. This is model-call time, not the latency of
-`POST /api/v1/ai/investigations` (which adds fact loading, retrieval, validation and the audit write). The
-endpoint latency is still unmeasured.
+`POST /api/v1/ai/investigations` (which adds fact loading, retrieval, validation and the audit write). The endpoint
+latency was measured separately on 2026-12-14 (median 13.88 s over nine calls, first call falling back after the
+20 s chat timeout); see `docs/performance/ai-2026-12-14.md`.
+
+### Corpus 6 live run on 2026-12-14
+
+`reports/2026-12-14-llama3.2-prompt-v3-corpus-6.json` holds a second run over the same corpus: 12 cases, 10 passed,
+0 grounding violations, 0 rejected answers. The 12 `/api/chat` calls took 79.1 s in total: minimum 4.28 s, median
+6.95 s, maximum 7.77 s. The same
+two summaries miss: the duplicate case does not say the reference appears twice in any accepted wording, and the
+pending case does not say the outcome cannot be confirmed. Both answers name the reference and the amounts.
 
 ### The prompt-v3 run
 
@@ -132,9 +141,9 @@ These items are still open, and these were the reasons checked on 2026-12-13:
 
 | Item | State | Reason |
 |---|---|---|
-| Broker-drop / chaos test | Open | Needs a running cluster. The `minikube` binary is not installed on this machine. |
+| Broker-drop / chaos test on Kubernetes | Open | Needs a running cluster. The `minikube` binary is not installed on this machine. The Compose equivalent (`BrokerDropRecoveryIntegrationTest`) passes. |
 | Live canary exercise | Open | Same: the canary manifests are parsed but not applied, because no cluster is available. |
-| AI latency measurement | Open | No latency run has been made with a fixed model and a load tool; the numbers would be unmeasured, so none are claimed. |
+| ~~AI latency measurement~~ | Closed | Measured on 2026-12-14: median 13.88 s end to end over nine calls through the gateway, one cold-start fallback. `docs/performance/ai-2026-12-14.md`. |
 
 A previous note said the checks were blocked by only about 1.4 GB of free space on `C:`. That is no longer true:
 `C:` had about 160 GB free on 2026-12-13. Free space is not the current blocker. The blockers above are the
