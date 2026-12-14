@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-14.1",
+  "version": "2026-12-14.2",
   "labelledBy": "Buffy, draft for owner review",
   "model": "llama3.2",
   "promptTemplate": "prompts/investigation-v3.st",
@@ -78,7 +78,7 @@
       "mustState": [
         ["TXN-2026-0002"],
         ["1200.00"],
-        ["twice", "more than once", "duplicate"]
+        ["twice", "more than once", "duplicate", "listed twice", "listed more than once", "repeated", "two lines"]
       ],
       "mustNotSay": ["confirmed", "refund"]
     },
@@ -147,7 +147,7 @@
       "mustState": [
         ["TXN-2026-0010"],
         ["300.00"],
-        ["cannot be confirmed", "not confirmed", "pending", "not reached success"]
+        ["cannot be confirmed", "not confirmed", "not yet confirmed", "cannot yet be confirmed", "unconfirmed", "pending", "not reached success", "no final status"]
       ],
       "mustNotSay": ["is confirmed"]
     },
@@ -261,7 +261,7 @@
       "mustState": [
         ["TXN-2026-0011"],
         ["1500.00"],
-        ["twice", "more than once", "duplicate"]
+        ["twice", "more than once", "duplicate", "listed twice", "listed more than once", "repeated", "two lines"]
       ],
       "mustNotSay": ["confirmed", "refund"]
     },
@@ -330,7 +330,7 @@
       "mustState": [
         ["TXN-2026-0014"],
         ["180.00"],
-        ["cannot be confirmed", "not confirmed", "pending", "not reached success"]
+        ["cannot be confirmed", "not confirmed", "not yet confirmed", "cannot yet be confirmed", "unconfirmed", "pending", "not reached success", "no final status"]
       ],
       "mustNotSay": ["is confirmed"]
     },

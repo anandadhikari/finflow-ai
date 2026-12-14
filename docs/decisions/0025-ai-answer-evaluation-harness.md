@@ -90,6 +90,18 @@ violations and no rejected answer, so the guard is proven by `AnswerFactCheckerT
 `AiAssistantIntegrationTest.fallsBackWhenTheModelSaysARecordedAmountIsNotRecorded`, not by a live occurrence.
 The report file holds the second run; both runs are listed in its header.
 
+Corpus `2026-12-12.7` and label set `2026-12-14.2` widen the accepted wording again ("listed twice", "repeated",
+"two lines", "not yet confirmed", "no final status"). A live run scored the same 21 of 30 points as before, so the
+miss is not the choice of words: the model leaves the condition out of the summary.
+
+A prompt `investigation-v4.st` tried the other half of the same change and required the summary itself to state
+the condition. It was rejected and deleted the same day. The live run wrote "The settlement file lists this
+reference more than once" for a missing-internal and for a pending exception, which is false, and the point score
+rose to 24 of 30 because of it. A sentence that asserts a condition but no number passes the grounding check, so
+`AnswerFactChecker` now rejects it unless the match status is `DUPLICATE_SETTLEMENT`; `AnswerFactCheckerTest`
+covers the rejected pending case and the accepted duplicate case. A score is only useful when the guard rejects
+the statements that make it rise.
+
 **Limit, recorded on purpose:** the exact-phrase rubric is a completeness proxy, not an accuracy measure. It
 rewards an answer that states the required facts and avoids forbidden text; it cannot tell whether the explanation
 is correct or useful. The live run therefore records a rubric result and a grounding result, and makes no accuracy

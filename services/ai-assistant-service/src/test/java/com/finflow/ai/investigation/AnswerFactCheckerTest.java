@@ -92,6 +92,28 @@ class AnswerFactCheckerTest {
         assertTrue(AnswerFactChecker.check(facts, answer).consistent());
     }
 
+    @Test
+    void rejectsAClaimThatTheReferenceAppearsMoreThanOnceWhenTheStatusIsPending() {
+        ExceptionFacts facts = facts(new BigDecimal("300.00"), null);
+        ParsedAnswer answer = answer("TXN-1 was recorded at 300.00 and settled at unknown. The settlement file lists "
+                + "this reference more than once.");
+
+        AnswerFactChecker.Result result = AnswerFactChecker.check(facts, answer);
+
+        assertFalse(result.consistent());
+        assertEquals(1, result.contradictions().size());
+        assertTrue(result.contradictions().get(0).contains("PENDING_TRANSACTION"));
+    }
+
+    @Test
+    void acceptsTheSameClaimWhenTheStatusIsDuplicateSettlement() {
+        ExceptionFacts facts = facts(new BigDecimal("1200.00"), new BigDecimal("1200.00"));
+        ParsedAnswer answer = answer("TXN-1 was recorded at 1200.00 and settled at 1200.00. The settlement file lists "
+                + "this reference more than once.");
+
+        assertTrue(AnswerFactChecker.check(facts, answer).consistent());
+    }
+
     private static ParsedAnswer answer(String summary) {
         return new ParsedAnswer(summary, List.of("A gateway fee"), List.of("Compare the gateway report"));
     }

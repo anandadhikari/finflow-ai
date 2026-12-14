@@ -765,6 +765,15 @@ alerts reached Alertmanager with an `application` label, `alertmanager_notificat
 reached 6, and every `alertmanager_notifications_failed_total` series stayed at 0. The URL lives only in the
 private env file, never in the repository.
 
+**2026-12-14 — The wording experiment and a new guard:** corpus `2026-12-12.7` and label set `2026-12-14.2` accept
+more wording for the duplicate and the pending point, and the live run scored the same 21 of 30 points (70.0%), so
+the miss is not the choice of words. Prompt `investigation-v4.st` forced the condition into the summary and was
+rejected the same day: the model wrote "The settlement file lists this reference more than once" for a
+missing-internal and a pending exception, which is false, and the score rose to 24 of 30 because of it. The prompt
+is deleted; `AnswerFactChecker` now rejects that claim unless the match status is `DUPLICATE_SETTLEMENT`, covered
+by `AnswerFactCheckerTest`, and the v4 report is kept as the evidence
+(`docs/evaluation/reports/2026-12-14-labelled-qa-10-v4.json`).
+
 ### Decision log
 _Record key decisions here and as ADRs in `docs/decisions/`._
 

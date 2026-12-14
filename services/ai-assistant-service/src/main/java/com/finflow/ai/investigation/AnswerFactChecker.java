@@ -29,6 +29,11 @@ public final class AnswerFactChecker {
             List.of("expected amount", "transaction amount", "recorded amount");
     private static final List<String> ABSENCE_TERMS =
             List.of("not recorded", "not available", "not found", "unknown", "missing", "not provided");
+    /** Phrases that claim the settlement file holds the reference more than once. */
+    private static final List<String> DUPLICATE_CLAIMS = List.of(
+            "appears twice", "listed twice", "appears more than once", "lists this reference more than once",
+            "listed more than once", "duplicate entry", "duplicate reference", "duplicate settlement",
+            "two settlement lines", "two lines for this reference");
     private static final Pattern MONEY =
             Pattern.compile("(?<![\\w.,])\\d+(?:,\\d{3})*\\.\\d{2}(?!\\w|\\.\\d)");
 
@@ -53,6 +58,13 @@ public final class AnswerFactChecker {
                 contradictions.add("the summary says the expected amount is absent, but the facts record "
                         + facts.expectedAmount().toPlainString());
             }
+            // A claim that the settlement file lists the reference more than once is a statement about the record,
+            // not an explanation: only DUPLICATE_SETTLEMENT facts support it. A live run on 2026-12-14 showed a
+            // prompt change making the model write this sentence for a missing-internal and a pending exception.
+            if (!isDuplicateSettlement(facts) && containsAny(sentence, DUPLICATE_CLAIMS)) {
+                contradictions.add("the summary says the reference appears more than once, but the match status is "
+                        + facts.matchStatus());
+            }
         }
 
         Set<String> allowed = allowedAmounts(facts);
@@ -65,6 +77,11 @@ public final class AnswerFactChecker {
             }
         }
         return new Result(contradictions.isEmpty(), List.copyOf(contradictions));
+    }
+
+    private static boolean isDuplicateSettlement(ExceptionFacts facts) {
+        return facts.matchStatus() != null
+                && facts.matchStatus().toUpperCase(Locale.ROOT).contains("DUPLICATE_SETTLEMENT");
     }
 
     /** The facts and the one number the model may derive: the absolute difference between the two amounts. */

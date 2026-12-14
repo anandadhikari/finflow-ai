@@ -37,6 +37,8 @@ correct wording in a different format, and an answer can pass it while still bei
 | v2 | — | Added the batch and raised-at facts lines to the prompt. | Not in this repository. Only the files that survived the rewrite are listed; a v2 template and report are not present, so nothing is claimed for that run. |
 | `investigation-v3.st` | `2026-12-12.6` | Adds the completeness rule (state the reference, state both amounts, do not claim that a settlement is confirmed), then field-level rules that require naming the reference and both amounts and copying the values exactly. | `reports/2026-12-12-llama3.2-prompt-v3.json` — two consecutive runs, each 8/10 rubric cases with 0 grounding violations. The first run on this prompt passed 4/10 because most summaries left out the reference and the amounts. |
 
+| `investigation-v4.st` | — | Required the summary itself to state the duplicate or the pending condition. | **Rejected and deleted the same day.** The live run wrote "The settlement file lists this reference more than once" for a missing-internal and for a pending exception, which is false. Point agreement rose to 80.0%, but it rose because the model made a false statement, so the prompt is gone. `AnswerFactChecker` now rejects that claim unless the match status is `DUPLICATE_SETTLEMENT`. |
+
 The production prompt and the live evaluation prompt are built by the same class,
 `InvestigationPromptInputs`. Before that class existed the live helper had its own formatting and left out the
 `batch` and `raised at` fact lines, so the model was evaluated on a prompt that production never sent. The live
@@ -157,18 +159,29 @@ answers, correct them, and bump `version` before quoting any figure from it as a
 Measured on 2026-12-14 with llama3.2 through Ollama, label set `2026-12-14.1`,
 `reports/2026-12-14-labelled-qa-10.json`:
 
-| Run | Cases stating every point | Points stated | Grounding violations | Timed out |
-|---|---|---|---|---|
-| 120 s timeout | 2/10 | 18/30 (60.0%) | 0 | 2 |
-| 300 s timeout | 3/10 | 21/30 (70.0%) | 0 | 1 |
+| Run | Prompt | Cases stating every point | Points stated | Grounding violations | Timed out |
+|---|---|---|---|---|---|
+| `2026-12-14-labelled-qa-10.json` | v3, 300 s timeout | 3/10 | 21/30 (70.0%) | 0 | 1 |
+| `2026-12-14-labelled-qa-10-v4.json` | v4, 300 s timeout | 6/10 | 24/30 (80.0%) | 0 | 1 |
+| `2026-12-14-labelled-qa-10-v3-widened.json` | v3, 180 s timeout, wider wording | 3/10 | 21/30 (70.0%) | 0 | 1 |
 
-What the misses are: every answer names the transaction reference and both amounts and invents nothing, but
-none of the ten states the duplicate or the pending condition in any accepted wording. That is the same two
-wording misses the corpus records. One case, `amount-mismatch-small` ("How far apart are the two amounts?"),
-timed out in both runs while every other case answered in 4 to 10 s; it is recorded as a miss, because a timeout
-is what an operator would see as the deterministic fallback.
+The first line is label set `2026-12-14.1`; the other two use `2026-12-14.2`, which accepts more wording for the
+duplicate and the pending point ("listed twice", "repeated", "two lines", "not yet confirmed", "no final status")
+and targets corpus `2026-12-12.7` with the same wider wording.
 
-The measured model-call time in the second run was 364.7 s for ten calls, one of which was a 300 s timeout.
+The v4 line does not mean the answers were better. v4 told the model to state the condition in the summary, and
+the model then wrote "The settlement file lists this reference more than once" in cases that are not duplicates.
+The point score sees the sentence and the grounding check does not flag it, because it carries no number. Compare
+the three duplicate and missing answers in the v4 report to see it. That is why v4 is deleted and why
+`AnswerFactChecker` now treats that sentence as a contradiction unless the match status is `DUPLICATE_SETTLEMENT`.
+
+The wider wording did not change the v3 score. The misses are not a choice of words: the model leaves the
+duplicate and the pending condition out of the summary. Every answer does name the transaction reference and both
+amounts.
+
+One case, `amount-mismatch-small` ("How far apart are the two amounts?"), timed out in all three runs while every
+other case answered in 4 to 10 s; it is recorded as a miss, because a timeout is what an operator sees as the
+deterministic fallback.
 
 ## What stays open
 

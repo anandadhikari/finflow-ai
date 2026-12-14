@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-12.6",
+  "version": "2026-12-12.7",
   "model": "llama3.2",
   "promptTemplate": "prompts/investigation-v3.st",
   "notes": "Versioned evaluation corpus. Most answers are constructed fixtures that cover the answer shapes and failure modes the pipeline must handle: a well-formed answer, a fenced answer, prose, missing fields, a blank summary, an invented reference, an arithmetic slip and an invented status. Two cases (prefix recorded-) are answers that llama3.2 actually wrote in a recorded live run, kept as regression cases. A summary requirement may list accepted alternatives (summaryAnyOf), so the rubric checks that the key state is stated rather than that one exact phrase appears. The corpus supports contract, content and grounding checks; it is not evidence of answer accuracy.",
@@ -59,7 +59,7 @@
       "expected": {
         "outcome": "ACCEPTED",
         "summaryContains": ["1200.00"],
-        "summaryAnyOf": [["appears twice", "more than once", "duplicate"]],
+        "summaryAnyOf": [["appears twice", "more than once", "duplicate", "listed twice", "listed more than once", "repeated", "two lines"]],
         "requiredAnywhere": ["gateway"],
         "requiredActions": ["authoritative"],
         "groundingViolations": 0
@@ -241,7 +241,7 @@
       "expected": {
         "outcome": "ACCEPTED",
         "summaryContains": ["TXN-2026-0010"],
-        "summaryAnyOf": [["cannot be confirmed", "not confirmed", "unconfirmed", "pending", "not reached success"]],
+        "summaryAnyOf": [["cannot be confirmed", "not confirmed", "not yet confirmed", "cannot yet be confirmed", "unconfirmed", "pending", "not reached success", "no final status"]],
         "groundingViolations": 0
       }
     },
