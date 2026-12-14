@@ -14,9 +14,10 @@ tests:
   - name: a failing scrape fires after the 2 minute hold, and a healthy instance stays quiet
     interval: 1m
     input_series:
-      - series: 'up{job="finflow-services",instance="host.docker.internal:8085"}'
+      # Prometheus maps each scrape address to its service, so `up` carries `application` too.
+      - series: 'up{job="finflow-services",instance="host.docker.internal:8085",application="notification-service"}'
         values: '1x3 0x25'
-      - series: 'up{job="finflow-services",instance="host.docker.internal:8081"}'
+      - series: 'up{job="finflow-services",instance="host.docker.internal:8081",application="transaction-service"}'
         values: '1x28'
     alert_rule_test:
       - eval_time: 4m
@@ -26,6 +27,7 @@ tests:
         alertname: FinflowServiceDown
         exp_alerts:
           - exp_labels:
+              application: notification-service
               instance: host.docker.internal:8085
               job: finflow-services
               severity: critical
@@ -86,6 +88,7 @@ tests:
         alertname: FinflowTransactionStuck
         exp_alerts:
           - exp_labels:
+              application: transaction-service
               severity: warning
             exp_annotations:
               summary: 'A transaction has been PROCESSING for more than five minutes'
@@ -94,9 +97,9 @@ tests:
   - name: a mean settlement above 30 s fires, and a fast one stays quiet
     interval: 1m
     input_series:
-      - series: 'finflow_transaction_settlement_seconds_sum{status="SUCCESS"}'
+      - series: 'finflow_transaction_settlement_seconds_sum{status="SUCCESS",application="transaction-service"}'
         values: '0+60x30'
-      - series: 'finflow_transaction_settlement_seconds_count{status="SUCCESS"}'
+      - series: 'finflow_transaction_settlement_seconds_count{status="SUCCESS",application="transaction-service"}'
         values: '0+1x30'
     alert_rule_test:
       - eval_time: 6m
@@ -106,6 +109,7 @@ tests:
         alertname: FinflowSettlementLatency
         exp_alerts:
           - exp_labels:
+              application: transaction-service
               severity: warning
             exp_annotations:
               summary: 'The average time from creation to settlement is above 30 s'
@@ -114,9 +118,9 @@ tests:
   - name: a fast mean settlement stays quiet
     interval: 1m
     input_series:
-      - series: 'finflow_transaction_settlement_seconds_sum{status="SUCCESS"}'
+      - series: 'finflow_transaction_settlement_seconds_sum{status="SUCCESS",application="transaction-service"}'
         values: '0+20x30'
-      - series: 'finflow_transaction_settlement_seconds_count{status="SUCCESS"}'
+      - series: 'finflow_transaction_settlement_seconds_count{status="SUCCESS",application="transaction-service"}'
         values: '0+1x30'
     alert_rule_test:
       - eval_time: 20m

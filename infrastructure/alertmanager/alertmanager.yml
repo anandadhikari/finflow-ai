@@ -21,6 +21,12 @@ receivers:
         send_resolved: true
         max_alerts: 20
 
-# No inhibition rules. `up` carries no `application` label, so "equal: [application]" compared an absent label with
-# an absent label and suppressed every alert that also lacks one (a firing FinflowServiceDown hid a firing
-# FinflowTransactionStuck on 2026-12-14). Suppressing related alerts needs a service label on both sides first.
+inhibit_rules:
+  # A down service explains its own error rate and lag: page once for the cause, not for every symptom.
+  #
+  # This needs an `application` label on both sides. The first version matched two *absent* labels and suppressed
+  # every alert that also lacked one (a firing FinflowServiceDown hid a real FinflowTransactionStuck). Prometheus now
+  # maps each scrape address to its service, so `up` carries `application` like the other rules do.
+  - source_matchers: ['alertname="FinflowServiceDown"']
+    target_matchers: ['severity=~"warning|critical"']
+    equal: [application]

@@ -39,7 +39,7 @@ groups:
           description: "{{ $labels.application }} stopped publishing an event after its attempt budget. The money state is safe, but the event needs an operator: requeue it through the admin endpoint."
 
       - alert: FinflowTransactionStuck
-        expr: sum(increase(finflow_transaction_stuck_total[15m])) > 0
+        expr: sum by (application) (increase(finflow_transaction_stuck_total[15m])) > 0
         for: 1m
         labels:
           severity: warning
@@ -51,9 +51,9 @@ groups:
       # level objectives are configured. This rule therefore uses the mean over a window, not a percentile.
       - alert: FinflowSettlementLatency
         expr: |
-          sum(rate(finflow_transaction_settlement_seconds_sum{status="SUCCESS"}[15m]))
+          sum by (application) (rate(finflow_transaction_settlement_seconds_sum{status="SUCCESS"}[15m]))
             /
-          sum(rate(finflow_transaction_settlement_seconds_count{status="SUCCESS"}[15m]))
+          sum by (application) (rate(finflow_transaction_settlement_seconds_count{status="SUCCESS"}[15m]))
             > 30
         for: 10m
         labels:

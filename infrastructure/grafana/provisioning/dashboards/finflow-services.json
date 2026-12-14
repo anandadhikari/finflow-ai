@@ -71,7 +71,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "max by (application) (kafka_consumer_fetch_manager_records_lag)",
+          "expr": "max by (application) (kafka_consumer_fetch_manager_records_lag_max)",
           "legendFormat": "{{application}}"
         }
       ]
