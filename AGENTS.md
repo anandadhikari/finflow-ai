@@ -805,6 +805,18 @@ one table for table (`transactions` 7,118 rows, `outbox_events` 21,333, `process
 started again and readiness answered `200`. PostgreSQL, Kafka and `transaction-service` were left running. See
 `docs/operations/backup-restore.md`.
 
+**2026-12-16 — The three remaining alert rules exercised live:** all six services and the observability profile ran
+in Compose with Alertmanager on the Slack receiver. `FinflowOutboxPublishFailed`: with `OUTBOX_MAX_PUBLISH_ATTEMPTS=3`
+and Kafka paused, one transaction left its outbox row `FAILED` (3 attempts, `finflow_outbox_failed_total` 1); alert
+fired, then the row was requeued through the ADMIN endpoint (`PUBLISHED`, transaction `SUCCESS`, one audit row).
+`FinflowSettlementLatency`: `payment-service` stopped for 60 s while 12 transactions were created, then started;
+the samples averaged 78.97 s and the alert fired after its 10-minute window. `FinflowConsumerLag`: a temporary
+trigger slowed the reconciliation consumer while about 9,000 transactions were created; the alert fired after 10
+minutes with lag around 5,000 records. The trigger was dropped, lag drained to 0 and the alert resolved. All three
+appeared in Alertmanager, `alertmanager_notifications_total{integration="slack"}` rose each time (to 16) and no
+Slack delivery failed. The lag gauge reads `NaN` between fetches, so a slow consumer only fires when the value is
+refreshed often enough; the 2026-12-16 run used a 0.05 s per-record delay. See `docs/operations/alerts.md`.
+
 ### Decision log
 _Record key decisions here and as ADRs in `docs/decisions/`._
 

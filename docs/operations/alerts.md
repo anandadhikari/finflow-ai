@@ -128,5 +128,23 @@ SLACK_WEBHOOK_URL=https://hooks.slack.com/services/...
   all six `FinflowServiceDown` alerts appeared in Alertmanager with an `application` label, and Alertmanager
   reported `alertmanager_notifications_total{integration="slack"} 6` with every
   `alertmanager_notifications_failed_total` series still at 0.
-- Not exercised live: `FinflowOutboxPublishFailed`, `FinflowSettlementLatency` and `FinflowConsumerLag`. Their series
-  exist, their expressions return values, and all three are covered by the rule tests.
+- The three remaining rules were exercised live on 2026-12-16 against the Compose stack with Alertmanager on
+  the Slack receiver (`SLACK_WEBHOOK_URL`):
+  - `FinflowOutboxPublishFailed`: `transaction-service` ran with `OUTBOX_MAX_PUBLISH_ATTEMPTS=3` while Kafka was
+    paused; one created transaction left its outbox row `FAILED` after 3 attempts and `finflow.outbox_failed_total`
+    read 1. The alert fired in Prometheus and reached Alertmanager. The service was returned to its normal config and
+    the row was requeued through `POST /api/v1/admin/outbox/transactions/requeue`: it became `PUBLISHED` and the
+    transaction settled `SUCCESS`, with one `outbox_requeue_audit` row.
+  - `FinflowSettlementLatency`: `payment-service` was stopped for 60 s while 12 transactions were created directly
+    at `transaction-service`, then started; the 12 samples averaged 78.97 s. The alert fired after its 10-minute
+    `for:` window.
+  - `FinflowConsumerLag`: a temporary trigger on `finflow_reconciliation.processed_events` slowed each consumed
+    record, and transactions were created until the `reconciliation-service` group lag stayed above 1000 records.
+    The lag gauge (`kafka_consumer_fetch_manager_records_lag_max`) reports `NaN` between fetches when a batch
+    takes long, so the trigger delay was set to 0.05 s per record to keep a numeric value at every evaluation. The
+    alert fired after 10 minutes with the group lag around 5,000 records. The trigger and function were then
+    dropped and the lag drained to 0; the alert resolved.
+  - All three alerts appeared in Alertmanager and `alertmanager_notifications_total{integration="slack"}` rose
+    each time, with every `alertmanager_notifications_failed_total{integration="slack"}` series at 0.
+  - The drills created about 9,000 transactions in the dev databases; the outbox drill added one row and the lag
+    drill used only a temporary database trigger that was removed afterwards.
