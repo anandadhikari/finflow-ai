@@ -929,7 +929,7 @@ Milestones 16–18 are solid. Items are independent and can be taken one at a ti
 - Exception reopen — **implemented (ADR 0026)**: a `RESOLVED` or `IGNORED` exception returns to `OPEN` through an
   explicit `PATCH .../{id}/reopen` with a required reason; the resolution fields are cleared and the previous
   state, reason, operator and time are written to `reconciliation_exception_reopen_audit` (Flyway `V7`).
-- Per-tenant rate limiting / multi-tenancy only if the project pivots toward SaaS.
+- Per-tenant rate limiting / multi-tenancy — **deliberate scope decision**: the platform stays single-tenant (ADR 0029). No tenant column, tenant claim or tenant rate limit is added.
 
 **Completion criteria:**
 

@@ -32,7 +32,8 @@ financial correctness, outbox, idempotency or reconciliation guarantees the proj
 2. Do not implement RS256 or an external IdP at this time. ADR 0007 records the target production shape: RS256
    with the private key only in the issuer, or an external IdP.
 3. Multi-tenancy and per-tenant rate limiting are also out of scope until the project actually pivots toward
-   SaaS; the current rate limit is per caller (subject or remote address).
+   SaaS; the current rate limit is per caller (subject or remote address). See ADR 0029 for the single-tenant
+   scope decision.
 4. If any of these is taken up, it needs its own ADR and a migration/rollout plan. None of them is half-built in
    the codebase.
 
