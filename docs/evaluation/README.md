@@ -152,9 +152,11 @@ state every point and invent no amount, reference or status, and a vague answer 
 test runs in CI with the rest of the module's tests. With `FINFLOW_EVAL_LIVE=true` the same test sends the
 ten questions to a local model and writes `target/ai-eval/labelled-report.json`.
 
-**The reference answers are a draft that Buffy wrote from the facts; the owner has not reviewed them.** So a
-score from this set is agreement with a draft label set, not a certified accuracy number. Review the reference
-answers, correct them, and bump `version` before quoting any figure from it as accuracy.
+**The owner reviewed the ten reference answers and their required points and accepted them as written on
+2026-12-16.** Buffy wrote the draft from the facts; the owner made no corrections, so the text is unchanged and
+the set version is now `2026-12-16.1` (`labelledBy` stays `Buffy`). A score from this set is **point agreement
+with the reviewed label set**, not an accuracy figure, and only that wording may be used when it is quoted. Any
+later change to a reference answer or a point must bump `version` and repeat the review.
 
 Measured on 2026-12-14 with llama3.2 through Ollama, label set `2026-12-14.1`,
 `reports/2026-12-14-labelled-qa-10.json`:
@@ -175,6 +177,10 @@ The point score sees the sentence and the grounding check does not flag it, beca
 the three duplicate and missing answers in the v4 report to see it. That is why v4 is deleted and why
 `AnswerFactChecker` now treats that sentence as a contradiction unless the match status is `DUPLICATE_SETTLEMENT`.
 
+Those runs were made while the set was still a draft. The reference answers and points are the same text that the
+owner accepted on 2026-12-16 (then versioned `2026-12-14.1` / `2026-12-14.2`, now `2026-12-16.1`), so the figures
+are point agreement with the reviewed label set, not an accuracy figure. No live run was made after the review.
+
 The wider wording did not change the v3 score. The misses are not a choice of words: the model leaves the
 duplicate and the pending condition out of the summary. Every answer does name the transaction reference and both
 amounts.
@@ -183,22 +189,23 @@ One case, `amount-mismatch-small` ("How far apart are the two amounts?"), timed 
 other case answered in 4 to 10 s; it is recorded as a miss, because a timeout is what an operator sees as the
 deterministic fallback.
 
-## What stays open
+## Open items - status
 
-These items are still open, and these were the reasons checked on 2026-12-13:
+This list held the items that were open after the 2026-12-13 check. All of them are now closed:
 
 | Item | State | Reason |
 |---|---|---|
 | ~~Broker-drop / chaos test on Kubernetes~~ | Closed | Run on minikube on 2026-12-16: API accepted the transaction while Kafka was down, the outbox row stayed `PENDING`, and after recovery the transaction settled `SUCCESS`. `docs/operations/releases.md`. |
 | ~~Live canary exercise~~ | Closed | Run on minikube on 2026-12-16: weight 0 → 0 of 20, weight 50 → 7 of 20 requests to the canary; promotion and rollback passed. `infrastructure/kubernetes/canary/README.md`. |
 | ~~AI latency measurement~~ | Closed | Measured on 2026-12-14: median 13.88 s end to end over nine calls through the gateway, one cold-start fallback. `docs/performance/ai-2026-12-14.md`. |
-| Owner review of the labelled answers | Open | The ten reference answers in `labelled-qa.json` are a draft. Until the owner corrects them, the set measures agreement with a draft, not accuracy. |
-| Accept the labelled set as accuracy evidence | Open | Needs the owner's decision: accept these reference answers, or supply a labelled set from the business. |
+| ~~Owner review of the labelled answers~~ | Closed | The owner reviewed all ten reference answers and required points and accepted them as written on 2026-12-16. The set is now version `2026-12-16.1`; `labelledBy` stays `Buffy`. |
+| ~~Accept the labelled set as accuracy evidence~~ | Closed | Owner decision on 2026-12-16: results may be quoted as point agreement with the reviewed label set, not as an accuracy figure. |
 
-A previous note said the checks were blocked by only about 1.4 GB of free space on `C:`. That is no longer true:
-`C:` had about 160 GB free on 2026-12-13. Free space is not the current blocker. The blockers above are the
-missing cluster and the missing measurement run. The end-to-end Compose trace is no longer on this list; it was
-captured and inspected on 2026-12-13 (`docs/observability/end-to-end-trace-2026-12-13.md`).
+A note from 2026-12-13 said the checks were blocked by only about 1.4 GB of free space on `C:`. That was no
+longer true: `C:` had about 160 GB free on 2026-12-13. The end-to-end Compose trace was captured and inspected on
+2026-12-13 (`docs/observability/end-to-end-trace-2026-12-13.md`). The only item that stays external is the GitHub
+Actions `deploy.yml` run, which needs a `KUBE_CONFIG` secret for a cluster that GitHub can reach (`README.md`,
+Known blockers).
 
 ## Changing the corpus
 

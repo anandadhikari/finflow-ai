@@ -10,8 +10,8 @@ import java.util.List;
  * person from the verified facts, plus the points that answer must state. A model answer is scored by how many of
  * those points it states and by whether it invents a number, a reference or a status.
  *
- * <p>The reference answers are a draft until the owner reviews them, so a score from this set is agreement with
- * this label set, not a certified accuracy number.
+ * <p>The owner reviewed and accepted the reference answers on 2026-12-16, so a score from this set is point
+ * agreement with the reviewed label set, not a certified accuracy figure.
  */
 public final class LabelledSet {
 

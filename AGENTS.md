@@ -602,8 +602,8 @@ endpoints (ADR 0022) and the implementation backlog (ADR 0024) are implemented a
 RS256 or an external IdP are deliberate scope decisions (ADR 0023); the chaos/canary exercise on a cluster was run
 on 2026-12-16 (see the last entry). Release operations — alerts with Alertmanager routing, a deploy workflow, per-database backup/restore and
 TLS on the Ingress — are documented in `docs/operations/` (ADR 0028).
-**Last updated:** _2026-12-16 — local Kubernetes cluster started; deploy steps, TLS, canary/rollback, secret rotation
-and broker-drop checks run on it (see the last entry below)._
+**Last updated:** _2026-12-16 — the owner reviewed and accepted the labelled answer set; cluster checks were run on
+minikube the same day (see the last entries below)._
 
 **2026-12-08 — Milestone 17:** the reconciliation service publishes `ReconciliationExceptionOpened`
 through its own outbox (Flyway `V3`), and the new `notification-service` consumes it in group
@@ -853,6 +853,15 @@ GitHub can reach; the same commands were run by hand on minikube. With the Docke
 Ingress controller. Details are in `docs/operations/{releases,tls,secrets}.md` and
 `infrastructure/kubernetes/canary/README.md`.
 
+**2026-12-16 — The owner reviewed the labelled answer set:** the owner reviewed all ten reference answers and
+their required points in `labelled-qa.json` and accepted them as written (no corrections). `labelledBy` stays
+`Buffy`; the set version is now `2026-12-16.1`; the reference text and scoring points are unchanged. The owner
+chose that results from the set are quoted as **point agreement with the reviewed label set**, not as an accuracy
+figure. No live re-run was made: the recorded 21/30 points (70.0%), 3/10 cases fully stated, 0 grounding
+violations and 1 timeout from 2026-12-14 stay as point agreement with the same ten answers under the draft version
+numbers. The `LabelledSet` and `LabelledAnswerEvaluationTest` wording and the report note were updated, the two
+open rows in `docs/evaluation/README.md` are closed, and `LabelledAnswerEvaluationTest` passes offline.
+
 ### Decision log
 _Record key decisions here and as ADRs in `docs/decisions/`._
 
@@ -889,6 +898,7 @@ _Record key decisions here and as ADRs in `docs/decisions/`._
 | 2026-12-09 | Backlog completion: per-service audited outbox requeue; cancel from `PROCESSING` and a `SUCCESS` refund endpoint; notification receipt outbox and real webhook/Spring Mail adapters; `SettlementBatchCompleted`; deterministic aggregate AI questions; RFC 4180 CSV quoting and header reordering; `docs/database/`; graceful shutdown. | These were the remaining open implementation gaps. Each change keeps state changes deterministic, writes events through an outbox, and makes administrative actions attributable. Conditional pooler/multi-tenancy work remains out of scope. See ADR 0024. |
 | 2026-12-12 | A `RESOLVED` or `IGNORED` exception can be reopened to `OPEN` through `PATCH /api/v1/reconciliation/exceptions/{id}/reopen` with a required `reason`. The action clears `resolutionNotes`, `resolvedBy` and `resolvedAt` on the row and writes `reconciliation_exception_reopen_audit` (Flyway `V7`) with the previous status, reason, operator and time. | A wrong resolution previously needed a database edit or a new exception, which breaks the audit story. Clearing the row alone would erase who closed it and why, so the transition is recorded separately; requiring a state check plus `@Version` keeps a reopen race with a close visible as `409`. See ADR 0026. |
 | 2026-12-16 | The platform stays single-tenant: no tenant column, tenant claim or tenant rate limit. | The owner chose to keep the current single-tenant scope instead of building multi-tenancy for a portfolio/reference implementation. One database per service, tokens, event contracts and the per-caller rate limit all assume one organisation; multi-tenancy would touch all of them. If the project pivots toward SaaS, it needs its own ADR and migration plan. See ADR 0029. |
+| 2026-12-16 | The owner accepted the ten labelled reference answers as written; results are quoted as point agreement with the reviewed label set (`2026-12-16.1`), not as accuracy. | The owner reviewed the labels and chose the conservative wording. The set is ten cases with 30 required points, so its score is agreement with those reference answers, not an accuracy measure. |
 | 2026-12-12 | AI evaluation is split in two: a versioned corpus plus a deterministic parser/grounding rubric gates CI, and a live Ollama run is an opt-in recording run that writes `target/ai-eval/report.json`. The corpus result is reported as rubric cases passed, never as model accuracy. | Hosted CI has no model server, and rule 9 forbids an unmeasured accuracy claim. The parser contract and the no-invented-facts guard are deterministic and worth gating; answer quality needs a fixed model and human inspection, so it stays a documented external run. See ADR 0025. |
 | 2026-12-13 | The live evaluation builds its prompt with `InvestigationPromptInputs`, the same class production uses, and scores answers with a rubric-only `evaluateContent` beside the grounding check. Prompt v3 adds a completeness rule; corpus `2026-12-12.3` targets it. The first v3 live run passed 4/10 and omitted the reference and amounts; after the prompt required them, the final run passed 8/10 with 0 grounding violations and every summary naming the reference and both amounts. | The live helper had its own formatting and omitted the `batch` and `raised at` facts, so earlier runs evaluated a prompt production never sent. A rubric-only check separates content completeness from parser acceptance and from grounding. The rubric is a completeness proxy, not an accuracy measure, so the run's numbers are reported as rubric and grounding results only. See ADR 0025 revision. |
 

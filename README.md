@@ -64,7 +64,8 @@ CSV fields with header reordering, `docs/database/`, and graceful shutdown (ADR 
 Not done or not yet exercised: AI answer **accuracy** as a number (the harness scores a versioned corpus rubric and
 grounding — the last live run passed 10/12 with 0 grounding violations — but the rubric is a completeness proxy, see
 `docs/evaluation/README.md`), token refresh/revocation (ADR 0023), and general caching (Redis holds coordination
-state only — see ADR 0008). Broker-drop, canary/rollback, TLS, secret-rotation and deploy checks were exercised on a
+state only — see ADR 0008). The owner reviewed and accepted the ten labelled reference answers on 2026-12-16;
+results from that set are quoted as point agreement with the reviewed label set, not as an accuracy figure. Broker-drop, canary/rollback, TLS, secret-rotation and deploy checks were exercised on a
 local minikube cluster on 2026-12-16 (`docs/operations/`, `infrastructure/kubernetes/canary/README.md`). Measured: reconciliation batch
 throughput, load tests, and the AI investigation endpoint (median 13.88 s end to end,
 `docs/performance/ai-2026-12-14.md`). The Kubernetes manifests have been applied and verified on a local minikube
@@ -949,21 +950,23 @@ Milestones 16–18 are solid. Items are independent and can be taken one at a ti
 ### Suggested next slice
 
 The evaluation harness now exists and runs in CI over a versioned corpus (ADR 0025); one live prompt-v3 run was
-recorded, but live-model answer quality still needs inspection and a better prompt, so no accuracy number is
-reported. Milestone 19 implementation and the backlog pass (ADR 0024) are done, and the end-to-end trace was
+recorded. The owner reviewed and accepted the ten labelled reference answers on 2026-12-16; results from that set
+are quoted as point agreement with the reviewed label set, not as an accuracy figure. Milestone 19 implementation and the backlog pass (ADR 0024) are done, and the end-to-end trace was
 inspected on 2026-12-13, and the AI investigation endpoint was measured end to end on 2026-12-14
 (`docs/performance/ai-2026-12-14.md`). The cluster checks (deploy steps, TLS, canary and rollback, secret rotation,
 broker drop) were run on minikube on 2026-12-16; the GitHub `deploy.yml` run itself stays external because it needs a
 `KUBE_CONFIG` secret for a cluster that GitHub can reach. `scripts/smoke/compose-smoke.sh` repeats the token → create → settle check
 against the Compose stack.
 
-### Known blockers (checked 2026-12-13)
+### Known blockers (checked 2026-12-16)
 
 | Item | State | Reason |
 |---|---|---|
 | ~~Broker-drop / chaos test on Kubernetes~~ | Closed | Run on minikube 2026-12-16: Kafka scaled to 0, API still answered `201` (`CREATED`) with a `PENDING` outbox row, the idempotent retry returned the same id, and after Kafka returned the transaction settled `SUCCESS` with its outbox rows `PUBLISHED`. `docs/operations/releases.md`. |
 | ~~Live canary exercise~~ | Closed | Run on minikube 2026-12-16: weight 50 sent 7 of 20 requests to the canary, weight 0 sent none; promotion and `rollout undo` passed. The drill fixed the canary labels and the main Ingress path. `infrastructure/kubernetes/canary/README.md`. |
 | ~~AI latency measurement~~ | Closed | Measured 2026-12-14: median 13.88 s end to end over nine calls, one cold-start fallback. `docs/performance/ai-2026-12-14.md`. |
+| ~~Owner review of the labelled answers~~ | Closed | All ten reference answers and required points accepted as written on 2026-12-16; label set `2026-12-16.1`. |
+| ~~Accept the labelled set as accuracy evidence~~ | Closed | Owner decision 2026-12-16: quote results as point agreement with the reviewed label set, not as an accuracy figure. `docs/evaluation/README.md`. |
 
 An earlier note said these checks were blocked by only about 1.4 GB of free space on `C:`. That is no longer
 true: `C:` had about 160 GB free on 2026-12-13. Both the cluster checks and the AI measurement run were done on

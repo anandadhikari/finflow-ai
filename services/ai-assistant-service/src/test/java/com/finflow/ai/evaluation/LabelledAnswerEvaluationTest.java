@@ -38,8 +38,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * shown to tell a complete answer from an empty one.
  *
  * <p>With {@code FINFLOW_EVAL_LIVE=true} the run sends the same questions to a local Ollama model and reports what
- * share of the required points the model answers state. That share is agreement with this label set. The reference
- * answers are a draft until the owner reviews them, so it is not a certified accuracy number.
+ * share of the required points the model answers state. That share is point agreement with the reviewed label
+ * set. The owner reviewed and accepted the reference answers on 2026-12-16; the figure is not an accuracy
+ * measure.
  *
  * <pre>
  * FINFLOW_EVAL_LIVE=true AI_EVAL_OLLAMA_URL=http://localhost:11434 AI_EVAL_MODEL=llama3.2 \
@@ -188,8 +189,8 @@ class LabelledAnswerEvaluationTest {
         document.put("modelErrors", modelErrors);
         document.put("modelMillisTotal", modelMillisTotal);
         document.put("note", "Point agreement is the share of the labelled points a model answer states. The "
-                + "reference answers are a draft for owner review, so this is agreement with a draft label set, "
-                + "not a certified accuracy figure.");
+                + "reference answers were reviewed and accepted by the owner on 2026-12-16, so this is point "
+                + "agreement with the reviewed label set, not an accuracy figure.");
         document.put("results", results);
         MAPPER.writerWithDefaultPrettyPrinter().writeValue(report.toFile(), document);
         System.out.printf("Labelled set: %d/%d cases stated every point, %d/%d points stated (%.1f%%), "

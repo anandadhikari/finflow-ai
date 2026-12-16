@@ -1,9 +1,9 @@
 {
-  "version": "2026-12-14.2",
-  "labelledBy": "Buffy, draft for owner review",
+  "version": "2026-12-16.1",
+  "labelledBy": "Buffy",
   "model": "llama3.2",
   "promptTemplate": "prompts/investigation-v3.st",
-  "notes": "A labelled question-and-answer set: each case pairs verified facts with one reference answer that a human wrote from those facts only, plus the points the summary must state. A model answer is scored on how many of those points it states and whether it invents a number, a reference or a status. The reference answers are a draft: the owner has not reviewed them yet, so a score from this set is the agreement with this label set, not a certified accuracy number. The document excerpts are the same runbook excerpts the versioned corpus uses for the same match status.",
+  "notes": "A labelled question-and-answer set: each case pairs verified facts with one reference answer that a human wrote from those facts only, plus the points the summary must state. A model answer is scored on how many of those points it states and whether it invents a number, a reference or a status. The owner reviewed the ten reference answers and their required points and accepted them as written on 2026-12-16. A score from this set is point agreement with the reviewed label set, not an accuracy figure. The document excerpts are the same runbook excerpts the versioned corpus uses for the same match status.",
   "cases": [
     {
       "id": "amount-mismatch-fee",
