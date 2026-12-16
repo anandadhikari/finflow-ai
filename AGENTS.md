@@ -795,6 +795,16 @@ stay out of scope unless the project pivots toward SaaS; that would need its own
 `docs/decisions/0029-single-tenant-scope.md` records the decision and its consequences, and the README scope line
 points to it.
 
+**2026-12-16 — Restore drill over a live database:** with the Compose stack stopped, PostgreSQL was started and
+`scripts/database/backup.sh` wrote all five dumps to `backups/20261216T085130Z` (checksums OK).
+`finflow_transaction` was fingerprinted per table (row count plus MD5 of the ordered rows), then restored over the
+live database with `restore.sh` while `transaction-service` stayed stopped: exit code 0, no error line, and the
+fingerprint matched before and after. The dump was also restored into a scratch database and matched the live
+one table for table (`transactions` 7,118 rows, `outbox_events` 21,333, `processed_events` 14,215,
+`idempotency_keys` 4, `flyway_schema_history` 7). The scratch database was dropped, `transaction-service` was
+started again and readiness answered `200`. PostgreSQL, Kafka and `transaction-service` were left running. See
+`docs/operations/backup-restore.md`.
+
 ### Decision log
 _Record key decisions here and as ADRs in `docs/decisions/`._
 

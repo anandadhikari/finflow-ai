@@ -53,3 +53,14 @@ docker exec finflow-postgres psql -U finflow -d finflow_transaction_restore -c '
 `backup.sh` and `restore.sh` were run against the Compose PostgreSQL: a dump of all five databases was taken, and
 one database was restored into a scratch database and checked with `\dt` and a row count. The over-a-live-database
 path and the Kubernetes path were not run.
+
+**2026-12-16 — restore over a live database:** the Compose stack was stopped, PostgreSQL was started, and
+`backup.sh` wrote all five dumps to `backups/20261216T085130Z` (all SHA-256 checksums OK). `transaction-service`
+stayed stopped. Every table in `finflow_transaction` was fingerprinted before the restore (row count plus MD5 of
+the ordered rows). `FORCE=yes DB=finflow_transaction scripts/database/restore.sh` restored the dump over the live
+database with exit code 0 and no error line; the same fingerprint after the restore matched. The dump was also
+restored into a scratch database (`finflow_transaction_verify`) and matched the live database table for table
+(`transactions` 7,118 rows, `outbox_events` 21,333, `processed_events` 14,215, `idempotency_keys` 4,
+`flyway_schema_history` 7 rows, two empty audit tables). The scratch database was then dropped.
+`transaction-service` was started again, Flyway accepted the restored schema, the service started, and
+`/actuator/health/readiness` answered `200`. The Kubernetes path was not run (no cluster here).
