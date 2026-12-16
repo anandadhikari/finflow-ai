@@ -102,4 +102,18 @@ Key rotation was then run as written: with key pair A a token answered `200`; af
 a recreate of the gateway and transaction-service, the same token answered `401` at the gateway and at
 transaction-service, and a token from the new pair answered `200` on both.
 
-Not verified: the Kubernetes Secret and the rollout, which need a cluster.
+## Kubernetes rotation on a running cluster, 2026-12-16
+
+The rotation above was run on minikube (v1.39.0, Kubernetes v1.37.0, namespace `finflow`). A token obtained before
+the change answered `200` at the gateway (`GET /api/v1/transactions?size=1` through the Ingress). After
+`scripts/deploy/jwt-keys.sh`, applying the new pair to `finflow-jwt-keys` and `kubectl -n finflow rollout restart`
+of all six Deployments (all six `rollout status` passed), the same token answered `401` and a fresh token answered
+`200`. The mounted public key in a verifier pod (`payment-service`) matched the Secret's new `jwt-public.pem`
+(SHA-256 prefix `99e1a67f6c6a`), and transaction-service's `/etc/finflow-jwt` held only `jwt-public.pem`. Straight
+at transaction-service (through `kubectl -n finflow port-forward svc/transaction-service 18081:8081`) a valid
+token answered `200` and a token with the same claims signed by a different RSA key answered `401`. The old token
+was not tested straight at the service: the port-forward to the old pod ended when the rollout replaced the pod.
+
+Lessons for the runbook: save the old token to a file before rotating if it is to be replayed, and restart the
+port-forward after the rollout because pod-forward tunnels do not follow a replaced pod. `secrets/jwt` now holds
+the current (git-ignored) pair and the cluster Secret holds the same pair.

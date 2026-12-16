@@ -1,0 +1,3 @@
+# Shell scripts must keep LF line endings even when checked out on Windows: they run inside Linux
+# containers (PostgreSQL's docker-entrypoint-initdb.d, image entrypoints, CI runners).
+*.sh text eol=lf

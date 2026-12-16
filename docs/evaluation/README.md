@@ -189,8 +189,8 @@ These items are still open, and these were the reasons checked on 2026-12-13:
 
 | Item | State | Reason |
 |---|---|---|
-| Broker-drop / chaos test on Kubernetes | Open | Needs a running cluster. The `minikube` binary is not installed on this machine. The Compose equivalent (`BrokerDropRecoveryIntegrationTest`) passes. |
-| Live canary exercise | Open | Same: the canary manifests are parsed but not applied, because no cluster is available. |
+| ~~Broker-drop / chaos test on Kubernetes~~ | Closed | Run on minikube on 2026-12-16: API accepted the transaction while Kafka was down, the outbox row stayed `PENDING`, and after recovery the transaction settled `SUCCESS`. `docs/operations/releases.md`. |
+| ~~Live canary exercise~~ | Closed | Run on minikube on 2026-12-16: weight 0 → 0 of 20, weight 50 → 7 of 20 requests to the canary; promotion and rollback passed. `infrastructure/kubernetes/canary/README.md`. |
 | ~~AI latency measurement~~ | Closed | Measured on 2026-12-14: median 13.88 s end to end over nine calls through the gateway, one cold-start fallback. `docs/performance/ai-2026-12-14.md`. |
 | Owner review of the labelled answers | Open | The ten reference answers in `labelled-qa.json` are a draft. Until the owner corrects them, the set measures agreement with a draft, not accuracy. |
 | Accept the labelled set as accuracy evidence | Open | Needs the owner's decision: accept these reference answers, or supply a labelled set from the business. |

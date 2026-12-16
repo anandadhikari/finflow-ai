@@ -599,11 +599,11 @@ score (ADR 0025).
 Milestone 19 implementation is complete except deliberate scope decisions and external verification: PDF
 ingestion (PDFBox, ADR 0020), exception assignment/`IGNORED` (ADR 0021), the remaining consumer DLT replay
 endpoints (ADR 0022) and the implementation backlog (ADR 0024) are implemented and tested. Refresh revocation and
-RS256 or an external IdP are deliberate scope decisions (ADR 0023); the chaos/canary exercise on a cluster remains
-external. Release operations — alerts with Alertmanager routing, a deploy workflow, per-database backup/restore and
+RS256 or an external IdP are deliberate scope decisions (ADR 0023); the chaos/canary exercise on a cluster was run
+on 2026-12-16 (see the last entry). Release operations — alerts with Alertmanager routing, a deploy workflow, per-database backup/restore and
 TLS on the Ingress — are documented in `docs/operations/` (ADR 0028).
-**Last updated:** _2026-12-14 — inhibition restored, a broken Grafana panel fixed, secret rotation and an outage
-drill exercised on Compose (see the last entry below)._
+**Last updated:** _2026-12-16 — local Kubernetes cluster started; deploy steps, TLS, canary/rollback, secret rotation
+and broker-drop checks run on it (see the last entry below)._
 
 **2026-12-08 — Milestone 17:** the reconciliation service publishes `ReconciliationExceptionOpened`
 through its own outbox (Flyway `V3`), and the new `notification-service` consumes it in group
@@ -816,6 +816,42 @@ minutes with lag around 5,000 records. The trigger was dropped, lag drained to 0
 appeared in Alertmanager, `alertmanager_notifications_total{integration="slack"}` rose each time (to 16) and no
 Slack delivery failed. The lag gauge reads `NaN` between fetches, so a slow consumer only fires when the value is
 refreshed often enough; the 2026-12-16 run used a 0.05 s per-record delay. See `docs/operations/alerts.md`.
+
+**2026-12-16 — Local Kubernetes cluster checks, one by one:** minikube v1.39.0 (Docker driver, 6 CPU, 8 GB,
+Kubernetes v1.37.0) ran the full stack in namespace `finflow`. Six images were loaded with `minikube image load`;
+`finflow-secrets`, `finflow-jwt-keys` and `finflow-tls` were created; all 15 pods reached `1/1` Running and the six
+HPAs reported real CPU (2-14% of 70%). Checks, in order:
+- **Deploy (local equivalent of `deploy.yml`):** manifests applied and all six `rollout status` commands passed.
+  The first run showed two gaps, both fixed. `deploy.yml` did not create the `finflow-postgres-init` ConfigMap
+  that `postgres.yaml` mounts (now it creates it after the namespace and before the manifests, waits for
+  `statefulset/postgres`, and also checks `finflow-jwt-keys`). And `infrastructure/postgres/init-databases.sh` had
+  CRLF endings from a Windows checkout, so PostgreSQL skipped the init script and the five service databases were
+  missing (`.gitattributes` now forces LF for `*.sh`).
+- **TLS:** `scripts/deploy/self-signed-tls.sh` was fixed for Git Bash on Windows (`cygpath -m` and
+  `MSYS_NO_PATHCONV=1`) and created `finflow-tls`. The Ingress served CN/SAN `finflow.local`, HTTPS
+  `GET /actuator/health/liveness` answered `200`, and HTTP answered `308` to HTTPS.
+- **Canary and rollback:** weight 0 sent 0 of 20 requests to the canary, weight 50 sent 7 of 20, weight 0 again
+  sent 0 of 20; every request answered `200`. Promotion (`set image` to the canary tag, delete the canary) rolled
+  out, and `kubectl rollout undo` restored `0.1.0-SNAPSHOT`. The drill found and fixed two manifest defects: the
+  canary pod carried `app: transaction-service`, so the stable Service selected it and bypassed the weight
+  (canary pods and Service now use `app: transaction-service-canary`); and the canary Ingress path
+  `/api/v1/transactions` had no matching path on the main Ingress, so nginx rendered no split (the main Ingress
+  now lists that path with the gateway backend).
+- **Secret rotation:** a token from the pair before the change answered `200` at the gateway; after
+  `scripts/deploy/jwt-keys.sh`, replacing `finflow-jwt-keys` and restarting all six Deployments, the same token
+  answered `401` and a fresh token answered `200`. Straight at transaction-service a valid token answered `200`
+  and a token with the same claims signed by an unknown RSA key answered `401`. The mounted public key matched
+  the new Secret and the verifier pod held only `jwt-public.pem`.
+- **Broker drop:** Kafka scaled to 0; `POST /api/v1/transactions` still answered `201` (`CREATED`) and the outbox
+  row stayed `PENDING`; the same `Idempotency-Key` retry answered `200` with the same id, one transaction row and
+  one `TransactionCreated` row. After Kafka returned, `TransactionCreated` was `PUBLISHED` (5 attempts recorded
+  while the broker was down), the transaction reached `SUCCESS`, `payments` held one row (`SUCCEEDED`) and the
+  three outbox rows (one created, two status changes) were all `PUBLISHED`.
+Not verified: the GitHub Actions run of `deploy.yml` itself, which needs a `KUBE_CONFIG` secret for a cluster
+GitHub can reach; the same commands were run by hand on minikube. With the Docker driver the Ingress address
+`192.168.49.2` is not reachable from the Windows host, so traffic checks used `kubectl port-forward` to the
+Ingress controller. Details are in `docs/operations/{releases,tls,secrets}.md` and
+`infrastructure/kubernetes/canary/README.md`.
 
 ### Decision log
 _Record key decisions here and as ADRs in `docs/decisions/`._

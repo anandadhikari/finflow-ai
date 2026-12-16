@@ -25,6 +25,16 @@ spec:
     - host: finflow.local
       http:
         paths:
+          # The canary Ingress (canary/transaction-service-canary.yaml) splits /api/v1/transactions. Ingress-nginx
+          # only merges a canary rule into a path that the main Ingress also defines, so list that path here
+          # with the same gateway backend. Traffic without a canary is routed exactly as before.
+          - path: /api/v1/transactions
+            pathType: Prefix
+            backend:
+              service:
+                name: api-gateway
+                port:
+                  number: 8080
           - path: /
             pathType: Prefix
             backend:

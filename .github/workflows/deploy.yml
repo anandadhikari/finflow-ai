@@ -48,18 +48,31 @@ jobs:
           chmod 600 "$HOME/.kube/config"
           kubectl version --output=yaml
 
-      - name: Check the application secret exists
+      - name: Check the application secrets exist
         run: |
           if ! kubectl -n "$NAMESPACE" get secret finflow-secrets >/dev/null 2>&1; then
             echo "finflow-secrets does not exist in $NAMESPACE; create it before deploying." >&2
             exit 1
           fi
+          if ! kubectl -n "$NAMESPACE" get secret finflow-jwt-keys >/dev/null 2>&1; then
+            echo "finflow-jwt-keys does not exist in $NAMESPACE; create it before deploying." >&2
+            exit 1
+          fi
 
       - name: Apply the manifests
         run: |
-          for file in namespace configmap postgres kafka redis services hpa ingress; do
+          kubectl apply -f infrastructure/kubernetes/namespace.yaml
+          # PostgreSQL's init script runs only on an empty data directory. The StatefulSet mounts it, so the
+          # ConfigMap must exist before the pod starts (postgres.yaml names it finflow-postgres-init).
+          kubectl -n "$NAMESPACE" create configmap finflow-postgres-init \
+            --from-file=00-init-databases.sh=infrastructure/postgres/init-databases.sh \
+            --dry-run=client -o yaml | kubectl apply -f -
+          for file in configmap postgres kafka redis services hpa ingress; do
             kubectl apply -f "infrastructure/kubernetes/${file}.yaml"
           done
+
+      - name: Wait for PostgreSQL
+        run: kubectl -n "$NAMESPACE" rollout status statefulset/postgres --timeout=300s
 
       - name: Roll the services to the new images
         run: |

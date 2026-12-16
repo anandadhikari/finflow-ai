@@ -1,7 +1,13 @@
 # One PostgreSQL for local clusters, with one database per service created by the same init script the
-# compose stack uses. Create the ConfigMap first, otherwise the Pod stays in ContainerCreating:
+# compose stack uses. The StatefulSet mounts the script from ConfigMap finflow-postgres-init; deploy.yml
+# creates or updates that ConfigMap before it applies the manifests. On a manual apply, create it first,
+# otherwise the Pod stays in ContainerCreating:
+#   kubectl apply -f infrastructure/kubernetes/namespace.yaml
 #   kubectl -n finflow create configmap finflow-postgres-init \
 #     --from-file=00-init-databases.sh=infrastructure/postgres/init-databases.sh
+# PostgreSQL runs the script only on an empty data directory. If the volume was initialised without it, the
+# five service databases are missing: scale statefulset/postgres to 0, delete PVC data-postgres-0 (this
+# deletes the data) and scale back to 1.
 apiVersion: v1
 kind: Service
 metadata:

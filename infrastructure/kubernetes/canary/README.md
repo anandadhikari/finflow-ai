@@ -8,12 +8,20 @@ The stable manifests live one directory up. This directory adds an optional cana
 
 | Object | Purpose |
 |---|---|
-| `Deployment/transaction-service-canary` | One replica of the candidate image, labelled `track: canary` |
+| `Deployment/transaction-service-canary` | One replica of the candidate image, labelled `app: transaction-service-canary` and `track: canary` |
 | `Service/transaction-service-canary` | Selects only the canary pods |
 | `Ingress/finflow-transaction-canary` | nginx canary rule for `/api/v1/transactions`, weight `0` by default |
 
 The stable `Deployment`/`Service` are not edited, so the existing `Ingress/finflow` keeps serving the stable
 pods. The canary Ingress only participates while its `canary` annotation is `true`.
+
+Two rules keep the weight in control (both were defects found in the 2026-12-16 drill):
+
+- Canary pods must **not** carry `app: transaction-service`. The stable Service selects that label, so a shared
+  label puts canary pods into the stable endpoints and traffic reaches them without regard to the weight.
+- Ingress-nginx merges a canary Ingress only into a path that the main Ingress also defines. `ingress.yaml`
+  therefore lists `/api/v1/transactions` (same api-gateway backend as `/`). Without it the canary rule is
+  rendered nowhere and all traffic stays stable.
 
 ## Roll out a candidate
 
@@ -33,7 +41,7 @@ kubectl -n finflow annotate ingress finflow-transaction-canary \
 
 # 4. Watch errors and latency for at least one traffic window before raising the weight.
 kubectl -n finflow logs deployment/transaction-service-canary --tail=100 -f
-kubectl -n finflow get pods -l app=transaction-service -o wide
+kubectl -n finflow get pods -l app=transaction-service-canary -o wide
 ```
 
 Raise the weight in steps (`5 → 25 → 50`). Do not jump to `100` before the canary has served real requests;
@@ -91,10 +99,32 @@ migration. Keep each release backward-compatible for one version (add columns/ta
 release) so the previous image can still run against the migrated schema. If a migration itself is faulty, write a
 new corrective migration — never edit an applied one (AGENTS.md rule 7).
 
-## Limits
+## Verified on a local cluster, 2026-12-16
 
-The YAML parses (`yq eval`) and contains only built-in `apps/v1`, `v1` and `networking.k8s.io/v1` objects. The
-canary was **not** applied or exercised against a live cluster in this change: the minikube binary and cluster are
-not available in this environment, so even `kubectl apply --dry-run=client` cannot complete API discovery. The
-earlier evidence for rolling updates and pod-kill recovery is in `docs/performance/load-test-2026-12-07.md`; the
-canary weight and rollback commands above remain unverified until run on a cluster.
+Run on minikube v1.39.0 (Kubernetes v1.37.0, ingress-nginx addon) with the six services ready in namespace
+`finflow`. A candidate image `finflow/transaction-service:canary` was loaded with `minikube image load` and
+the three objects were applied. The stable Service endpoints held only the two stable pods and the canary
+Service held only the canary pod.
+
+| Weight | Requests | Canary | Stable | Status codes |
+|---|---|---|---|---|
+| 0 (after the canary became Ready) | 20 | 0 | 20 | 20 x `200` |
+| 50 | 20 | 7 | 13 | 20 x `200` |
+| 0 again | 20 | 0 | 20 | 20 x `200` |
+
+Counts came from each pod's `http_server_requests_seconds_count` (actuator excluded) through the Kubernetes pod
+proxy, read just before and after the burst. Traffic was sent over HTTPS through the Ingress to
+`/api/v1/transactions?size=1` with an operator token (`kubectl port-forward` to the Ingress controller, because the
+Docker-driver Ingress address `192.168.49.2` is not reachable from the Windows host). Canary requests are served by
+transaction-service directly (port 8081), so they bypass the gateway's rate limit; the canary pod validates the JWT
+itself.
+
+Promotion (`set image` to the canary tag, wait for the rollout, delete the canary manifest) left two stable pods on
+`finflow/transaction-service:canary`; `kubectl -n finflow rollout undo deployment/transaction-service` brought back
+two pods on `finflow/transaction-service:0.1.0-SNAPSHOT` and the Deployment reported `successfully rolled out`. An
+annotation change needed about 4 s to take effect on the first try; the 2026-12-16 run waited 8 s before each
+burst.
+
+Limits: this was a self-signed local cluster with one canary replica and a short burst per weight, not a
+sustained canary with error-rate or latency monitoring. The earlier evidence for rolling updates and pod-kill
+recovery is in `docs/performance/load-test-2026-12-07.md`.

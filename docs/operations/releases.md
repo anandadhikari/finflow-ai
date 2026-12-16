@@ -39,5 +39,27 @@ docker compose --profile app up -d --build
 ## What was verified
 
 The workflows and manifests are YAML-checked and the deploy steps were read against the Deployment names in
-`infrastructure/kubernetes/services.yaml` (all six match). The workflow was **not** run: there is no GitHub
-credential and no cluster in this environment. The same is true of the kubeconfig step.
+`infrastructure/kubernetes/services.yaml` (all six match).
+
+On 2026-12-16 the workflow steps were run by hand on a local minikube v1.39.0 cluster (Docker driver, Kubernetes
+v1.37.0): six images loaded with `minikube image load`, namespace `finflow`, Secrets `finflow-secrets` and
+`finflow-jwt-keys`, TLS from `scripts/deploy/self-signed-tls.sh`, then the manifests applied and every
+`kubectl -n finflow rollout status deployment/<service>` passed. All 15 pods reached `1/1` Ready and the six HPAs
+reported real CPU (2-14% of 70%). Two defects found on that first run were fixed in the repository:
+
+- `deploy.yml` applied `postgres.yaml` without creating the `finflow-postgres-init` ConfigMap the StatefulSet
+  mounts, so PostgreSQL stayed in `ContainerCreating`; a volume initialised without the script then had no service
+  databases and the six service pods crash-looped. The workflow now creates the ConfigMap from
+  `infrastructure/postgres/init-databases.sh` right after the namespace and before the manifests, waits for
+  `statefulset/postgres`, and also checks the `finflow-jwt-keys` Secret.
+- `infrastructure/postgres/init-databases.sh` had CRLF line endings in a Windows checkout, so the Linux container
+  could not execute it. `.gitattributes` now forces LF for `*.sh`.
+
+Canary promote and `kubectl rollout undo` for `transaction-service`, TLS on the Ingress, JWT key rotation and the
+broker-drop check were exercised on the same cluster; see `infrastructure/kubernetes/canary/README.md`,
+[tls.md](tls.md) and [secrets.md](secrets.md).
+
+Not verified: the GitHub Actions run of `deploy.yml` itself. It needs the `KUBE_CONFIG` repository secret for a
+cluster that GitHub can reach, and a local minikube is not one. The workflow changes above were exercised by
+running the same commands against minikube. With the Docker driver the Ingress address `192.168.49.2` is not
+reachable from the Windows host, so traffic checks used `kubectl port-forward` to the Ingress controller.

@@ -7,24 +7,29 @@
 #
 # Start at 0, raise to 5/10/25/50 while watching 5xx rate and latency, then promote by rolling the stable
 # Deployment to the canary image. Rollback is one annotation or one `kubectl delete`; see README.md.
+#
+# Labels: the canary pods use app=transaction-service-canary, NOT app=transaction-service. The stable
+# Service selects app=transaction-service, so a shared label would put canary pods into the stable
+# endpoints and bypass the weight. Ingress-nginx only applies canary annotations to a path that the main
+# Ingress also defines, which is why infrastructure/kubernetes/ingress.yaml has a /api/v1/transactions path.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: transaction-service-canary
   namespace: finflow
   labels:
-    app: transaction-service
+    app: transaction-service-canary
     track: canary
 spec:
   replicas: 1
   selector:
     matchLabels:
-      app: transaction-service
+      app: transaction-service-canary
       track: canary
   template:
     metadata:
       labels:
-        app: transaction-service
+        app: transaction-service-canary
         track: canary
     spec:
       volumes:
@@ -85,7 +90,7 @@ metadata:
   namespace: finflow
 spec:
   selector:
-    app: transaction-service
+    app: transaction-service-canary
     track: canary
   ports:
     - name: http

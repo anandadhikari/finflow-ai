@@ -33,6 +33,14 @@ The ingress-nginx controller answers `308` for HTTP when a `tls` block is presen
 
 ## What was verified
 
-The certificate commands in `scripts/deploy/self-signed-tls.sh` run locally (OpenSSL generates the pair), and the
-Ingress YAML parses. The Ingress was **not** applied: there is no cluster in this environment, so no TLS handshake
-was observed.
+On the local minikube cluster (v1.39.0, Kubernetes v1.37.0, ingress-nginx addon) on 2026-12-16,
+`scripts/deploy/self-signed-tls.sh` created the `finflow-tls` Secret. The script needed two fixes for Git Bash on
+Windows: the temporary folder is converted with `cygpath -m` and the native `openssl`/`kubectl` calls run with
+`MSYS_NO_PATHCONV=1`, so file paths and `-subj "/CN=..."` reach them unchanged. Without these the script failed or
+produced nothing. The Ingress controller served a certificate with `subject=CN=finflow.local`,
+`issuer=CN=finflow.local` and `subjectAltName=DNS:finflow.local`; `GET /actuator/health/liveness` through the
+Ingress over TLS answered `200`, and the same request over HTTP answered `308` with
+`Location: https://finflow.local/`. The Ingress address `192.168.49.2` is not reachable from the Windows host with
+the Docker driver, so these checks used `curl --connect-to finflow.local:443:127.0.0.1:8443` through
+`kubectl -n ingress-nginx port-forward svc/ingress-nginx-controller 8443:443`. A browser or `curl` without `-k`
+still rejects the self-signed certificate, by design.
