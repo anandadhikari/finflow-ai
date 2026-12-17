@@ -113,7 +113,17 @@ export function DataTable<TData>({
             : rows.map((row) => (
                 <TableRow
                   key={row.id}
-                  onClick={onRowClick ? () => onRowClick(row.original) : undefined}
+                  onClick={
+                    onRowClick
+                      ? (event) => {
+                          // Clicks on links and buttons inside the row keep their own action.
+                          const target = event.target as HTMLElement | null;
+                          if (target?.closest('a, button, input, select, textarea, summary'))
+                            return;
+                          onRowClick(row.original);
+                        }
+                      : undefined
+                  }
                   className={onRowClick ? 'cursor-pointer' : undefined}
                 >
                   {row.getVisibleCells().map((cell) => (

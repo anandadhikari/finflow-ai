@@ -91,7 +91,6 @@ function invalidateExceptionListsAndInsights(queryClient: ReturnType<typeof useQ
   void queryClient.invalidateQueries({
     queryKey: [...reconciliationKeys.exceptions(), 'insights'],
   });
-  void queryClient.invalidateQueries({ queryKey: ['insights'] });
 }
 
 function useExceptionAction<TVariables>(

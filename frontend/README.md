@@ -68,9 +68,9 @@ Measured 2026-12-17:
 npm run typecheck         # passed
 npm run lint              # passed
 npm run format:check      # passed
-npm test -- --run         # 27 files, 163 tests passed
-npm run test:coverage     # thresholds pass; lines 90.36%, statements 89.56%, branches 80.46%, functions 90.4%
-npm run build             # passed; lazy route chunks; index chunk 613.99 kB (gzip 199.90 kB), shared components chunk 455.94 kB (gzip 130.45 kB)
+npm test -- --run         # 27 files, 164 tests passed
+npm run test:coverage     # thresholds pass; lines 90.49%, statements 89.66%, branches 80.28%, functions 90.4%
+npm run build             # passed; lazy route chunks; index chunk 701.57 kB (gzip 224.96 kB), shared components chunk 455.94 kB (gzip 130.45 kB)
 npm run test:e2e          # 34 mocked Playwright tests passed on desktop and Pixel 7 (journeys, axe scans, responsive checks; requires `npx playwright install chromium`)
 ```
 

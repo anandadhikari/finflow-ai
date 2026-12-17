@@ -18,7 +18,7 @@ section below. All frontend changes are local and uncommitted.
 | M4 | Authentication and core infrastructure | Completed (local, uncommitted; tested with MSW) | M | M3 |
 | M5 | Core feature implementation | Completed (local, uncommitted; live contract check not run) | L | M4 |
 | M6 | Advanced features and visualizations | In Progress (charts/dashboard/AI/admin polish done; table refinements partial) | M | M5 |
-| M7 | Testing and quality assurance | In Progress (163 unit/component tests and 34 mocked Playwright checks pass; manual a11y checks, zoom/reflow and Firefox/WebKit not done) | M | M3–M6 (incremental) |
+| M7 | Testing and quality assurance | In Progress (164 unit/component tests and 34 mocked Playwright checks pass; manual a11y checks, zoom/reflow and Firefox/WebKit not done) | M | M3–M6 (incremental) |
 | M8 | Optimization and production readiness | In Progress (image, container, Compose config, K8s manifests and CI file done; full-stack Compose and cluster smoke not run) | M | M5–M7 |
 
 Complexity: S = small, M = medium, L = large. These are planning estimates, not measured
@@ -258,8 +258,8 @@ through hooks with consistent errors/loading.
 
 **Verified results (measured 2026-12-17):**
 - `npm run typecheck`, `npm run lint`, `npm run format:check`: passed.
-- Unit/component/integration tests with MSW (whole suite, including M5/M6 tests): 27 files, 163 tests
-  passed. M4 tests: `src/features/auth/auth.test.tsx` (17 tests), `src/lib/api/errors.test.ts`,
+- Unit/component/integration tests with MSW (whole suite, including M5/M6 tests): 27 files, 164 tests
+  passed at the latest run (163 at the time of the M4/M5 pass). M4 tests: `src/features/auth/auth.test.tsx` (17 tests), `src/lib/api/errors.test.ts`,
   `src/lib/auth/auth-helpers.test.ts`, `src/lib/utils/validation.test.ts`, `src/features/schemas.test.ts`.
 - Covered by tests: login validation and error mapping, bootstrap refresh, single-flight refresh with
   one replay, failed refresh clears session, logout clears state on 503, operator/admin route guards,
@@ -332,7 +332,7 @@ pass; live checks done where possible and gaps/remaining work noted; docs/roadma
 - MSW mock handlers in `src/test/mocks/handlers/index.ts` cover all endpoints used by the UI, including
   a raw multipart parser for test uploads (jsdom FormData is not compatible with the Node parser).
 - Feature tests pass: transactions 9, payments 4, reconciliation 12, AI 9, notifications 4, admin 6,
-  dashboard 3 (whole suite 163 tests, 27 files passed).
+  dashboard 3 (whole suite 163 tests at the M5 pass; 164 after the M7 review test, 27 files passed).
 - Not verified: FE-M5-13 live contract check; G6 amount format and G17 rebuild status spelling remain
   unconfirmed against a running backend.
 
@@ -443,9 +443,9 @@ documented with owner/backend gap; no known critical UX/security bug.
 
 **Verified results (measured 2026-12-17, quality pass):**
 - `npm run typecheck`, `npm run lint`, `npm run format:check`: passed.
-- `npm run test:coverage`: 27 test files, 163 tests passed; thresholds (lines/statements/functions 70,
-  branches 60) passed. Measured totals: statements 89.56%, branches 80.46%, functions 90.4%, lines
-  90.36%.
+- `npm run test:coverage`: 27 test files, 164 tests passed; thresholds (lines/statements/functions 70,
+  branches 60) passed. Measured totals: statements 89.66%, branches 80.28%, functions 90.4%, lines
+  90.49%.
 - Playwright (`npx playwright test`): 34 tests passed in 49.0 s across `chromium-desktop` (33) and
   `chromium-mobile` Pixel 7 (1). Breakdown: 6 shell/auth smoke tests, 21 mocked feature journeys
   (transactions/payments 6, reconciliation 6, AI/notifications 5, admin 4), 3 axe scans, 3 responsive
@@ -469,6 +469,17 @@ documented with owner/backend gap; no known critical UX/security bug.
   5. After a reconciliation run on the settlement upload page, the result card now updates the batch
      status, counts and completion time from the run response. Before this fix the Run button stayed
      enabled and the badge stayed Received; the new E2E journey found it.
+- Review pass after the commit:
+  1. Removed the unused `pages/PlaceholderPage.tsx` left from M3.
+  2. `PublicOnlyRoute` now uses the shared `safeRedirect` helper instead of a second redirect rule.
+  3. Removed a stale `["insights"]` query invalidation and redundant Axios flags on the refresh call.
+  4. `formatMoney` now formats decimal text with BigInt grouping and preserves every digit of long
+     strings such as `9007199254740993.99` (previously it converted the string to a Number first).
+  5. Clicks on links, buttons or form controls inside a clickable `DataTable` row no longer also
+     trigger the row action, so Copy and exception links keep their own action. Covered by a unit test.
+- Re-run after the review fixes: typecheck, lint, format:check passed; `test:coverage` 27 files,
+  164 tests passed with statements 89.66%, branches 80.28%, functions 90.4%, lines 90.49%;
+  `npx playwright test` 34 passed in 50.7 s; `npm run build` passed in 6.87 s.
 - Not done: manual keyboard/screen-reader audit; zoom/reflow (200%) and reduced-motion checks;
   Firefox/WebKit; `@live` E2E against a running backend; a browser 429 cooldown journey (covered only
   by component tests).
@@ -528,10 +539,13 @@ allows; CI configured; security/performance results recorded; roadmap/docs accur
 unverified item clearly listed.
 
 **Verified results (measured 2026-12-17):**
-- `npm run build`: passed in 7.79 s. Route pages are separate lazy chunks (for example
-  `DashboardPage-*.js` 10.04 kB, `ExceptionDetailPage-*.js` 14.11 kB, gzip 4.51 kB). Two shared chunks
-  are larger than Vite's 500 kB warning limit: `index-*.js` 613.99 kB (gzip 199.90 kB) and
-  `components-*.js` 455.94 kB (gzip 130.45 kB); the warning is recorded and not hidden.
+- Latest `npm run build` (after the review fixes): passed in 6.87 s. Route pages are separate lazy
+  chunks (for example `DashboardPage-*.js` 10.00 kB, `ExceptionDetailPage-*.js` 14.04 kB, gzip
+  4.49 kB). Two shared chunks are larger than Vite's 500 kB warning limit: `index-*.js` 701.57 kB
+  (gzip 224.96 kB) and `components-*.js` 455.94 kB (gzip 130.45 kB); CSS is 38.60 kB (gzip
+  9.93 kB). The earlier build split out a 86.08 kB `coerce-*.js` chunk (index was 613.99 kB, gzip
+  199.90 kB); Rollup merged it into `index` after the review edits, so the total gzip size is about
+  the same. The warning is recorded and not hidden.
 - Security checks: `dangerouslySetInnerHTML` absent (grep count 0); no `console.log` in `src`
   (excluding tests); no `.map` files in `dist/`; `npm audit --omit=dev` reported 0 vulnerabilities;
   `localStorage` is used only for theme preference and recent browser ids, never tokens.
@@ -546,6 +560,10 @@ unverified item clearly listed.
 - Kubernetes: `infrastructure/kubernetes/frontend.yaml` (Deployment, Service, Ingress) and
   `CORS_ALLOWED_ORIGINS` in `configmap.yaml` were added; not applied to a cluster (no cluster smoke).
 - CI: `.github/workflows/frontend.yml` was added; it has not run on GitHub Actions yet.
+- Image rebuilt from the latest code and container smoke rerun after the review pass: `GET /healthz`
+  200 `ok` with all security headers, `GET /` 200 HTML, deep link 200 HTML, hashed asset 200 with
+  `Cache-Control: public, max-age=31536000, immutable`, missing asset 404, container user
+  `uid=101(nginx)`.
 - Not verified: CSP in a real browser console against a live API, full-stack Compose login/API flow,
   minikube deployment and ingress TLS, CI run.
 

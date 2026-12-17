@@ -16,11 +16,7 @@ async function doRefresh(): Promise<TokenResponse> {
     throw normalizeApiError({ response: { status: 401, data: { message: 'No refresh token.' } } });
   }
   try {
-    const response = await rawHttp.post<TokenResponse>(
-      ENDPOINTS.auth.refresh,
-      { refreshToken },
-      { headers: { 'Content-Type': 'application/json' }, skipAuth: true, skipAuthRefresh: true },
-    );
+    const response = await rawHttp.post<TokenResponse>(ENDPOINTS.auth.refresh, { refreshToken });
     const currentUsername = useAuthStore.getState().username;
     useAuthStore.getState().setSession(response.data, currentUsername);
     return response.data;

@@ -6,6 +6,7 @@ import { LoadingState } from '@/components/common/LoadingState';
 import { bootstrapSession } from '@/lib/auth/bootstrap';
 import { subscribeSessionExpired } from '@/lib/auth/session-events';
 import { hasAnyRole, type AppRole } from '@/lib/auth/roles';
+import { safeRedirect } from '@/lib/utils/search-params';
 import { useAuthStore } from '@/stores/auth-store';
 
 function FullPageLoading() {
@@ -51,8 +52,7 @@ export function PublicOnlyRoute({ children }: { children: React.ReactNode }) {
   if (status === 'bootstrapping') return <FullPageLoading />;
   if (status === 'authenticated') {
     const from = new URLSearchParams(location.search).get('from');
-    const target = from && from.startsWith('/') && !from.startsWith('//') ? from : '/dashboard';
-    return <Navigate to={target.startsWith('/login') ? '/dashboard' : target} replace />;
+    return <Navigate to={safeRedirect(from)} replace />;
   }
   return <>{children}</>;
 }

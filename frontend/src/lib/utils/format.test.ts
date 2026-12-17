@@ -10,8 +10,19 @@ describe('formatMoney', () => {
     expect(normalizeSpaces(formatMoney('1250.50', 'USD', 'en-US'))).toBe('USD 1,250.50');
   });
 
+  it('keeps long decimal strings exact without floating point rounding', () => {
+    expect(normalizeSpaces(formatMoney('9007199254740993.99', 'USD', 'en-US'))).toBe(
+      'USD 9,007,199,254,740,993.99',
+    );
+    expect(normalizeSpaces(formatMoney('12345678901234567.89', 'INR', 'en-IN'))).toBe(
+      'INR 12,34,56,78,90,12,34,567.89',
+    );
+    expect(normalizeSpaces(formatMoney('12.5', 'EUR', 'fr-FR'))).toBe('12,50 EUR');
+  });
+
   it('returns an em dash for missing, empty or invalid values', () => {
     expect(formatMoney(null, 'INR')).toBe('—');
+    expect(formatMoney('12.345.67', 'INR')).toBe('—');
     expect(formatMoney(undefined, 'INR')).toBe('—');
     expect(formatMoney('', 'INR')).toBe('—');
     expect(formatMoney(100, null)).toBe('—');

@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 interface Row {
   id: string;
   name: string;
+  state: string;
 }
 
 const columns: ColumnDef<Row, unknown>[] = [
@@ -17,11 +18,15 @@ const columns: ColumnDef<Row, unknown>[] = [
     header: 'Name',
     cell: ({ row }) => <a href={`/rows/${row.original.id}`}>{row.original.name}</a>,
   },
+  {
+    accessorKey: 'state',
+    header: 'State',
+  },
 ];
 
 const rows: Row[] = [
-  { id: '1', name: 'Alpha' },
-  { id: '2', name: 'Beta' },
+  { id: '1', name: 'Alpha', state: 'Open' },
+  { id: '2', name: 'Beta', state: 'Closed' },
 ];
 
 describe('DataTable', () => {
@@ -43,8 +48,12 @@ describe('DataTable', () => {
     expect(screen.getByRole('link', { name: 'Alpha' })).toHaveAttribute('href', '/rows/1');
     expect(screen.getByRole('link', { name: 'Beta' })).toBeInTheDocument();
 
+    // Links inside a clickable row keep their own action and do not trigger the row handler.
     await user.click(screen.getByRole('link', { name: 'Alpha' }));
-    expect(onRowClick).toHaveBeenCalledWith(rows[0]);
+    expect(onRowClick).not.toHaveBeenCalled();
+
+    await user.click(screen.getByText('Closed'));
+    expect(onRowClick).toHaveBeenCalledWith(rows[1]);
   });
 
   it('shows skeleton rows while loading and hides the empty state', () => {
