@@ -248,6 +248,23 @@ readiness probe timed out because the JVM admin script takes longer than 10 s on
 check), and the Spring services needed a longer startup budget (~90 s to boot under minikube). The gateway now
 forwards `/api/v1` to the backend Services, so an API call through the Ingress reaches the owning service.
 
+## Frontend
+
+The operator SPA lives in [`frontend/`](frontend/README.md) (React 19 + Vite + TypeScript, uncommitted
+local work as of 2026-12-17). It calls only the gateway at `/api/v1` with Bearer tokens.
+
+```bash
+cd frontend
+npm ci
+cp .env.example .env.local        # VITE_API_BASE_URL=http://localhost:8080
+npm run dev                       # http://127.0.0.1:5173
+```
+
+Container and deployment files: `frontend/Dockerfile`, `frontend/nginx.conf`, the `frontend` service
+under the `app` profile in `docker-compose.yml`, `infrastructure/kubernetes/frontend.yaml`, and
+`.github/workflows/frontend.yml`. See [`frontend/docs/DEPLOYMENT.md`](frontend/docs/DEPLOYMENT.md) and
+[`frontend/docs/PROJECT_ROADMAP.md`](frontend/docs/PROJECT_ROADMAP.md) for verified checks and open items.
+
 ## REST API
 
 Versioned under `/api/v1`; OpenAPI JSON at `/v3/api-docs`, Swagger UI at `/swagger-ui.html`, health at
@@ -951,9 +968,10 @@ Milestones 16–18 are solid. Items are independent and can be taken one at a ti
 
 ### Explicitly out of scope (do not add)
 
-- A frontend/UI, extra services beyond `notification-service`, a real payment gateway, or swapping pgvector for
-  a separate vector database — contradicts `AGENTS.md` §2 and §6 scope and the "no new tech to look impressive"
-  rule.
+- A backend-served UI, extra backend services beyond `notification-service`, a real payment gateway, or
+  swapping pgvector for a separate vector database — contradicts `AGENTS.md` §2 and §6 scope and the "no new
+  tech to look impressive" rule. (The separate operator SPA under `frontend/` was added later as its own
+  deliverable and talks only to the gateway.)
 - Rewriting HS256 to OAuth2 unless the resume target is security-heavy.
 - Micro-benchmarks without a stated bottleneck (rule 9).
 

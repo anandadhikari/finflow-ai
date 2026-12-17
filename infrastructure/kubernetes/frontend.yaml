@@ -1,0 +1,109 @@
+# FinFlow AI frontend (static SPA served by non-root Nginx on port 8080).
+#
+# Build and load the image for local clusters:
+#   docker build --build-arg VITE_API_BASE_URL=https://app.finflow.local -t finflow/frontend:0.1.0-SNAPSHOT frontend
+#   minikube image load finflow/frontend:0.1.0-SNAPSHOT
+#
+# The browser calls the API on the same host (https://app.finflow.local/api/v1/...), so the Ingress
+# below routes /api to api-gateway and everything else to the frontend Service. The TLS Secret
+# finflow-frontend-tls must contain a certificate for app.finflow.local; for a local check create a
+# self-signed certificate with that host name (or port-forward the Service and test over HTTP).
+# The gateway CORS_ALLOWED_ORIGINS in configmap.yaml includes https://app.finflow.local.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  namespace: finflow
+  labels:
+    app: frontend
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: frontend
+  template:
+    metadata:
+      labels:
+        app: frontend
+    spec:
+      terminationGracePeriodSeconds: 20
+      containers:
+        - name: frontend
+          image: finflow/frontend:0.1.0-SNAPSHOT
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: API_ORIGIN
+              value: https://app.finflow.local
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: false
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+  namespace: finflow
+  labels:
+    app: frontend
+spec:
+  selector:
+    app: frontend
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: finflow-frontend
+  namespace: finflow
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: 8m
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - app.finflow.local
+      secretName: finflow-frontend-tls
+  rules:
+    - host: app.finflow.local
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: api-gateway
+                port:
+                  number: 8080
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend
+                port:
+                  number: 80
