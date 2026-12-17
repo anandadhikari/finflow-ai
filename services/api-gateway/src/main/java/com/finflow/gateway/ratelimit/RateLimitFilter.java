@@ -17,6 +17,7 @@ import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
+import org.springframework.web.cors.CorsUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
@@ -25,7 +26,7 @@ import java.time.Instant;
 import java.util.List;
 
 /**
- * Applies {@link RateLimitProperties} to every request except health and API documentation.
+ * Applies {@link RateLimitProperties} to every request except health, API documentation and CORS preflight.
  *
  * <p>Runs after the security filter chain, so the caller is the authenticated subject where there is one and
  * the remote address otherwise. A rejected request keeps the API's single error shape and says when to retry.
@@ -54,7 +55,8 @@ public class RateLimitFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request,
                                     HttpServletResponse response,
                                     FilterChain chain) throws ServletException, IOException {
-        if (!properties.enabled() || isExcluded(request)) {
+        // A browser preflight is not API work; counting it would let OPTIONS eat the caller's minute budget.
+        if (CorsUtils.isPreFlightRequest(request) || !properties.enabled() || isExcluded(request)) {
             chain.doFilter(request, response);
             return;
         }

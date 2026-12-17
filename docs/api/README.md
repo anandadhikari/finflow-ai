@@ -72,6 +72,15 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST http://localhost:8080/api/v1/au
   -d "{\"refreshToken\":\"$REFRESH\"}"
 ```
 
+## CORS
+
+The gateway allows browser calls from the frontend dev origin `http://localhost:5173` (Vite). Set
+`CORS_ALLOWED_ORIGINS` to a comma-separated list to use other origins; wildcards are rejected. Allowed methods are
+`GET`, `POST`, `PATCH` and `OPTIONS`. Allowed request headers are `Authorization`, `Content-Type`,
+`Idempotency-Key` and `X-Correlation-Id`. The browser can read `Retry-After` and `X-Correlation-Id`. Cookies are
+not allowed; the UI sends the bearer token in `Authorization`. CORS preflight `OPTIONS` requests need no token and
+do not count toward the rate limit.
+
 Public routes on every service: `/actuator/health/**`, `/actuator/info`, `/actuator/prometheus`, `/v3/api-docs/**`
 and `/swagger-ui/**`. Everything else needs a token; anything without an explicit rule is denied.
 

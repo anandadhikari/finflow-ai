@@ -14,6 +14,7 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.data.redis.connection.RedisConnection;
 import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -29,6 +30,7 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -103,6 +105,23 @@ class RateLimitIntegrationTest {
         assertEquals(Boolean.TRUE, keys != null && keys.contains("finflow:test:window"), "the counter is stored");
         Long ttl = template.getExpire("finflow:test:window");
         assertTrue(ttl != null && ttl > 0, "the counter must expire, otherwise a caller is locked out forever");
+    }
+
+    @Test
+    void doesNotCountCorsPreflightRequestsAgainstTheLimit() throws Exception {
+        for (int request = 0; request < 3; request++) {
+            mockMvc.perform(options("/api/v1/transactions")
+                            .header(HttpHeaders.ORIGIN, "http://localhost:5173")
+                            .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "GET")
+                            .header(HttpHeaders.ACCESS_CONTROL_REQUEST_HEADERS, "authorization"))
+                    .andExpect(status().isOk())
+                    .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN,
+                            "http://localhost:5173"));
+        }
+
+        mockMvc.perform(login()).andExpect(status().isOk());
+        mockMvc.perform(login()).andExpect(status().isOk());
+        mockMvc.perform(login()).andExpect(status().isTooManyRequests());
     }
 
     @Test
