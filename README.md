@@ -62,15 +62,19 @@ webhook/Spring Mail delivery adapters, `settlement-events` totals, deterministic
 CSV fields with header reordering, `docs/database/`, and graceful shutdown (ADR 0024).
 
 Not done or not yet exercised: AI answer **accuracy** as a number (the harness scores a versioned corpus rubric and
-grounding — the last live run passed 10/12 with 0 grounding violations — but the rubric is a completeness proxy, see
-`docs/evaluation/README.md`), token refresh/revocation (ADR 0023), and general caching (Redis holds coordination
-state only — see ADR 0008). The owner reviewed and accepted the ten labelled reference answers on 2026-12-16;
-results from that set are quoted as point agreement with the reviewed label set, not as an accuracy figure. Broker-drop, canary/rollback, TLS, secret-rotation and deploy checks were exercised on a
-local minikube cluster on 2026-12-16 (`docs/operations/`, `infrastructure/kubernetes/canary/README.md`). Measured: reconciliation batch
-throughput, load tests, and the AI investigation endpoint (median 13.88 s end to end,
-`docs/performance/ai-2026-12-14.md`). The Kubernetes manifests have been applied and verified on a local minikube
-cluster, the CI workflows have run green on the remote, and releases, alerts, backups and TLS are documented in
-`docs/operations/` (ADR 0028).
+grounding — the last corpus live run passed 10/12 with 0 grounding violations — but the rubric is a completeness
+proxy, see `docs/evaluation/README.md`), and general caching (Redis holds coordination state only — see ADR 0008).
+Token refresh and revocation are implemented at the gateway (ADR 0030). The owner reviewed and accepted the ten
+labelled reference answers on 2026-12-16; results from that set are quoted as point agreement with the reviewed
+label set, not as an accuracy figure. A live run on 2026-12-17 over the reviewed set `2026-12-16.1` stated 24 of
+30 points (80.0%) in 4 of 10 cases, with 0 grounding violations, 0 model errors and 0 timeouts. Broker-drop,
+canary/rollback, TLS, secret-rotation and deploy checks were exercised on a local minikube cluster on 2026-12-16
+(`docs/operations/`, `infrastructure/kubernetes/canary/README.md`). Measured: reconciliation batch throughput, load
+tests, and the AI investigation endpoint (median 13.88 s end to end sequentially,
+`docs/performance/ai-2026-12-14.md`; under 2, 4 and 8 concurrent calls one call got the model answer and the rest
+fell back to the deterministic answer at the 20 s chat timeout, `docs/performance/ai-concurrency-2026-12-17.md`).
+The Kubernetes manifests have been applied and verified on a local minikube cluster, the CI workflows have run
+green on the remote, and releases, alerts, backups and TLS are documented in `docs/operations/` (ADR 0028).
 
 ## Architecture of what exists
 
@@ -176,8 +180,9 @@ export AUTH_ADMIN_USERNAME=admin.bob
 export AUTH_ADMIN_PASSWORD_HASH=$(docker run --rm httpd:alpine htpasswd -nbB '' 'another-password' | cut -d: -f2)
 ```
 
-`JWT_ISSUER` (default `finflow`) and `JWT_TTL` (default `PT1H`) are optional; every service needs the same
-**public** key, and only the gateway and the AI assistant need the private key.
+`JWT_ISSUER` (default `finflow`), `JWT_TTL` (access token, default `PT15M`) and, on the gateway,
+`JWT_REFRESH_TTL` (refresh token, default `PT8H`) are optional; every service needs the same **public** key, and
+only the gateway and the AI assistant need the private key.
 
 Flyway creates each schema at startup, and `spring.jpa.hibernate.ddl-auto=validate` refuses to start if the
 entity mapping and the migration disagree.
@@ -525,8 +530,12 @@ endpoint. It is coordination state in Redis, never a cache of financial data (AD
 Operators are configured with BCrypt hashes only (`AUTH_OPERATOR_*`, `AUTH_ADMIN_*`). Tokens are RS256: the
 gateway signs with a private key and every service verifies with the public one, so a service that validates a
 token cannot mint one. No key path has a default, and a service with no key refuses to start. The resolving
-operator recorded on an exception is the token subject, not a header a caller can invent. Tokens are valid for
-`JWT_TTL`, with no refresh or revocation — see ADR 0007 for that and the other deliberate limitations.
+operator recorded on an exception is the token subject, not a header a caller can invent. Access tokens are valid
+for `JWT_TTL` (default 15 minutes) and refresh tokens for `JWT_REFRESH_TTL` (default 8 hours). `POST
+/api/v1/auth/refresh` exchanges a refresh token for a new pair and revokes the old refresh token; `POST
+/api/v1/auth/logout` revokes the presented access and refresh tokens. Revoked token ids live in Redis only until
+the token expires, and backend services stay stateless; see ADR 0030. An external IdP remains the production
+target (ADR 0007).
 
 ## AI assistant
 
@@ -914,8 +923,9 @@ Milestones 16–18 are solid. Items are independent and can be taken one at a ti
 - DLT replay for the remaining consumers — **implemented**: the transaction service replays `payment-events.DLT`,
   the reconciliation service replays `transaction-events.DLT`, and the notification service replays
   `reconciliation-events.DLT`, all ADMIN-only and audited (ADR 0022).
-- Refresh tokens and revocation — **decided not to implement in this scope** (ADR 0023); one-hour tokens remain,
-  with an external IdP recorded as the production target in ADR 0007.
+- Refresh tokens and revocation — **implemented on 2026-12-17** (ADR 0030): 15-minute access tokens by default, an
+  8-hour refresh token that rotates on every use and is revoked on logout, and a gateway deny list of revoked
+  token ids in Redis. An external IdP stays the production target in ADR 0007.
 - ~~HS256 shared secret → RS256~~ — **done on 2026-12-14**: RS256 with the private key in the gateway and the AI
   assistant, public key everywhere else (`docs/operations/secrets.md`). An external IdP stays open.
 - Chaos / failure-injection tests (pod kill, broker drop, verification of outbox + exactly-once) — **pod-kill and
@@ -949,14 +959,20 @@ Milestones 16–18 are solid. Items are independent and can be taken one at a ti
 
 ### Suggested next slice
 
-The evaluation harness now exists and runs in CI over a versioned corpus (ADR 0025); one live prompt-v3 run was
+The evaluation harness now exists and runs in CI over a versioned corpus (ADR 0025); live prompt-v3 runs are
 recorded. The owner reviewed and accepted the ten labelled reference answers on 2026-12-16; results from that set
-are quoted as point agreement with the reviewed label set, not as an accuracy figure. Milestone 19 implementation and the backlog pass (ADR 0024) are done, and the end-to-end trace was
-inspected on 2026-12-13, and the AI investigation endpoint was measured end to end on 2026-12-14
-(`docs/performance/ai-2026-12-14.md`). The cluster checks (deploy steps, TLS, canary and rollback, secret rotation,
-broker drop) were run on minikube on 2026-12-16; the GitHub `deploy.yml` run itself stays external because it needs a
-`KUBE_CONFIG` secret for a cluster that GitHub can reach. `scripts/smoke/compose-smoke.sh` repeats the token → create → settle check
-against the Compose stack.
+are quoted as point agreement with the reviewed label set, not as an accuracy figure. A live run on 2026-12-17
+over the reviewed set `2026-12-16.1` stated 24 of 30 points (80.0%) in 4 of 10 cases, with 0 grounding violations,
+0 model errors and 0 timeouts; the chat call now caps output at 512 tokens and raises the repeat penalty to 1.3,
+which fixed the `amount-mismatch-small` loop. Milestone 19 implementation and the backlog pass (ADR 0024) are done,
+refresh tokens and revocation are live (ADR 0030), and the end-to-end trace was inspected on 2026-12-13 (its
+outbox trace gap was closed on 2026-12-14). The AI investigation endpoint was measured end to end sequentially on
+2026-12-14 (`docs/performance/ai-2026-12-14.md`) and under concurrency on 2026-12-17
+(`docs/performance/ai-concurrency-2026-12-17.md`). The cluster checks (deploy steps, TLS, canary and rollback,
+secret rotation, broker drop) were run on minikube on 2026-12-16, and the old-token check straight at
+transaction-service was added on Compose on 2026-12-17 (`docs/operations/secrets.md`); the GitHub `deploy.yml` run
+itself stays external because it needs a `KUBE_CONFIG` secret for a cluster that GitHub can reach.
+`scripts/smoke/compose-smoke.sh` repeats the token → create → settle check against the Compose stack.
 
 ### Known blockers (checked 2026-12-16)
 

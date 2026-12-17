@@ -43,12 +43,17 @@ Trace `c6ef1cac4c982308d71bf4d4b39d1f28` shows the same shape on `transaction-ev
 payment-service and reconciliation-service receive), and `1d7751b8a81ed38ffe2f322a37b4b234` shows a
 `transaction-events` publish with a reconciliation-service receive.
 
-## Limit found by the run
+## Limit found by the run — closed on 2026-12-14
 
-The HTTP trace and the Kafka trace are different trace ids. The outbox publisher starts a new trace when it
-publishes, because the outbox row stores the event payload and not the request's trace context. So the saga is
-traceable hop by hop (each publish and each consume share a trace), but one trace does not run from the client
-request to the consumer. Carrying the trace context in the outbox row would close that gap; it is not done here.
+On 2026-12-13 the HTTP trace and the Kafka trace were different trace ids: the outbox publisher started a new
+trace when it published, because the outbox row stored the event payload and not the request's trace context.
+
+That gap was closed on 2026-12-14. `TraceProvider` stores the request trace in the outbox row, and
+`OutboxBatchPublisher` publishes as a child of that stored trace, so the request trace continues into Kafka. In
+one Compose run of all six services, a single trace held the gateway → transaction HTTP spans,
+`outbox.publish TransactionCreated`, the `transaction-events`/`payment-events` sends and the consumer spans of
+payment, reconciliation and transaction. The original two-trace observation is kept below as the record of the
+run that found the gap.
 
 The debug exporter prints spans to the collector log. A backend such as Tempo or Jaeger can replace it without a
 service change, because the services only know `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`.

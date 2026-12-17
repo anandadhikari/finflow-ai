@@ -595,15 +595,19 @@ implemented and tested. Milestone 18 is complete except live-model answer qualit
 schema tests, investigation dedupe, role-filtered retrieval and the evaluation harness are done. The harness gates
 CI on the parser contract and grounding over a versioned corpus; a live run with the tuned prompt v3 recorded
 8/10 content-rubric cases and 0 grounding violations, and the rubric is a completeness proxy, not an accuracy
-score (ADR 0025).
+score (ADR 0025). The 2026-12-17 live run over the reviewed labelled set `2026-12-16.1` stated 24 of 30 points
+(80.0%) in 4 of 10 cases, with 0 grounding violations, 0 model errors and 0 timeouts; that is point agreement with
+the reviewed label set, not accuracy. The AI investigation endpoint was also measured under concurrency on
+2026-12-17 (`docs/performance/ai-concurrency-2026-12-17.md`).
 Milestone 19 implementation is complete except deliberate scope decisions and external verification: PDF
 ingestion (PDFBox, ADR 0020), exception assignment/`IGNORED` (ADR 0021), the remaining consumer DLT replay
-endpoints (ADR 0022) and the implementation backlog (ADR 0024) are implemented and tested. Refresh revocation and
-RS256 or an external IdP are deliberate scope decisions (ADR 0023); the chaos/canary exercise on a cluster was run
-on 2026-12-16 (see the last entry). Release operations — alerts with Alertmanager routing, a deploy workflow, per-database backup/restore and
+endpoints (ADR 0022) and the implementation backlog (ADR 0024) are implemented and tested. Refresh tokens and
+access-token revocation were implemented on 2026-12-17 (ADR 0030); an external IdP remains a deliberate scope
+decision (ADR 0007). The chaos/canary exercise on a cluster was run on 2026-12-16 (see the last entry). Release operations — alerts with Alertmanager routing, a deploy workflow, per-database backup/restore and
 TLS on the Ingress — are documented in `docs/operations/` (ADR 0028).
-**Last updated:** _2026-12-16 — the owner reviewed and accepted the labelled answer set; cluster checks were run on
-minikube the same day (see the last entries below)._
+**Last updated:** _2026-12-17 — refresh tokens and revocation (ADR 0030), bounded AI generation with a new live
+labelled run, an AI concurrency measurement, and the old-token check straight at transaction-service (see the
+last entries below)._
 
 **2026-12-08 — Milestone 17:** the reconciliation service publishes `ReconciliationExceptionOpened`
 through its own outbox (Flyway `V3`), and the new `notification-service` consumes it in group
@@ -862,6 +866,40 @@ violations and 1 timeout from 2026-12-14 stay as point agreement with the same t
 numbers. The `LabelledSet` and `LabelledAnswerEvaluationTest` wording and the report note were updated, the two
 open rows in `docs/evaluation/README.md` are closed, and `LabelledAnswerEvaluationTest` passes offline.
 
+**2026-12-17 — Refresh tokens and revocation; AI timeout fix, live run and concurrency; rotation gap closed:**
+- **Refresh tokens and revocation (ADR 0030):** access tokens carry `token_use=access` and live `JWT_TTL`
+  (default `PT15M`); refresh tokens carry `token_use=refresh` and live `JWT_REFRESH_TTL` (default `PT8H`). The
+  shared decoder rejects refresh tokens on every API; the gateway's refresh decoder accepts only refresh tokens.
+  `POST /api/v1/auth/refresh` rotates the pair and revokes the old refresh token with an atomic Redis `SET NX`;
+  `POST /api/v1/auth/logout` revokes the presented access and refresh tokens and answers `204`. Revoked token ids
+  are kept in Redis only until the token expires; refresh and logout answer `503` when Redis is unreachable, while
+  login and normal requests do not need Redis. A gateway filter rejects revoked access tokens. Checks:
+  `JwtIssuerTest` (12), gateway tests incl. `TokenRefreshAndRevocationIntegrationTest` (13 in the selected run,
+  with a real Redis container), and a live Compose check: refresh token as bearer `401`, refresh `200` with a new
+  pair, reused refresh `401`, logout `204`, revoked access `401`, revoked refresh `401`. An external IdP remains
+  the production target.
+- **AI timeout fix and live run:** on `amount-mismatch-small` llama3.2 looped in `possibleCauses` until the client
+  timeout; the chat call now caps output at 512 tokens (`AI_CHAT_MAX_TOKENS`, default 512) and sets Ollama
+  `repeat_penalty` to 1.3 (`AI_CHAT_REPEAT_PENALTY`), and the live harness sends the same options. The
+  2026-12-17 live run on reviewed label set `2026-12-16.1`
+  (`docs/evaluation/reports/2026-12-17-labelled-qa-10.json`) stated 24 of 30 points (80.0%) in 4 of 10 cases,
+  with 0 grounding violations, 0 rejected answers, 0 model errors and 0 timeouts; that case now scores 3/3 in
+  4.3 s, and all cases answered in 4.2–6.9 s. The duplicate and pending conditions are still missed; this is
+  point agreement with the reviewed label set, not accuracy.
+- **AI concurrency measurement:** after a warm-up and fresh exceptions, 1, 2, 4 and 8 concurrent calls through
+  the gateway produced 15 measured calls in total: one `llama3.2` answer per batch and the remaining calls fell
+  back to the deterministic answer at the 20 s chat timeout; all returned `HTTP 201` within about 20.2 s
+  (`docs/performance/ai-concurrency-2026-12-17.md`). A timed-out request keeps Ollama busy, so a burst can delay
+  the next call until the queue drains or Ollama restarts; this is not a throughput claim for a scaled setup.
+- **Rotation old-token check:** on Compose, after `scripts/deploy/jwt-keys.sh` and recreating all six services, an
+  access token from before rotation answered `401` at the gateway and straight at transaction-service `:8081`,
+  the old refresh token answered `401` at `/api/v1/auth/refresh`, and a new login answered `200` at the gateway
+  and at the service with a new refresh `200`. The original pair was restored and the services recreated
+  (`docs/operations/secrets.md`).
+- **Still external / closed:** the GitHub Actions `deploy.yml` run still needs `KUBE_CONFIG` for a cluster GitHub
+  can reach; steps for that run are now written in `docs/operations/releases.md`. The outbox trace-continuity gap
+  found on 2026-12-13 was already closed on 2026-12-14, and the 2026-12-13 note now says so.
+
 ### Decision log
 _Record key decisions here and as ADRs in `docs/decisions/`._
 
@@ -899,6 +937,8 @@ _Record key decisions here and as ADRs in `docs/decisions/`._
 | 2026-12-12 | A `RESOLVED` or `IGNORED` exception can be reopened to `OPEN` through `PATCH /api/v1/reconciliation/exceptions/{id}/reopen` with a required `reason`. The action clears `resolutionNotes`, `resolvedBy` and `resolvedAt` on the row and writes `reconciliation_exception_reopen_audit` (Flyway `V7`) with the previous status, reason, operator and time. | A wrong resolution previously needed a database edit or a new exception, which breaks the audit story. Clearing the row alone would erase who closed it and why, so the transition is recorded separately; requiring a state check plus `@Version` keeps a reopen race with a close visible as `409`. See ADR 0026. |
 | 2026-12-16 | The platform stays single-tenant: no tenant column, tenant claim or tenant rate limit. | The owner chose to keep the current single-tenant scope instead of building multi-tenancy for a portfolio/reference implementation. One database per service, tokens, event contracts and the per-caller rate limit all assume one organisation; multi-tenancy would touch all of them. If the project pivots toward SaaS, it needs its own ADR and migration plan. See ADR 0029. |
 | 2026-12-16 | The owner accepted the ten labelled reference answers as written; results are quoted as point agreement with the reviewed label set (`2026-12-16.1`), not as accuracy. | The owner reviewed the labels and chose the conservative wording. The set is ten cases with 30 required points, so its score is agreement with those reference answers, not an accuracy measure. |
+| 2026-12-17 | Refresh tokens and access-token revocation are implemented at the gateway: two RS256 token types separated by `token_use`, 15-minute access tokens and 8-hour refresh tokens by default, refresh rotates the pair and revokes the old refresh token atomically, logout revokes the presented pair, and the gateway checks a Redis deny list of revoked token ids. Backends stay stateless; refresh and logout fail closed with `503` when Redis is down, login and normal requests do not need Redis. | The owner chose to close the gap ADR 0023 had left open. Self-contained refresh tokens keep login free of Redis; short access tokens bound the exposure if the per-request deny-list check cannot reach Redis; checking revocation at the gateway keeps every backend stateless and avoids a new dependency on the request path of five services. Logout revokes one pair, not every session. See ADR 0030. |
+| 2026-12-17 | The chat call caps output at 512 tokens (`AI_CHAT_MAX_TOKENS`) and sets Ollama `repeat_penalty` to 1.3 (`AI_CHAT_REPEAT_PENALTY`); the live harness sends the same options. | On `amount-mismatch-small` llama3.2 fell into a repetition loop in `possibleCauses` that ran until the client timeout (300 s) in all three 2026-12-14 labelled runs. The cap ends a runaway generation and the penalty makes the loop unlikely; on 2026-12-17 the case parsed and met its three points in 4.3 s. |
 | 2026-12-12 | AI evaluation is split in two: a versioned corpus plus a deterministic parser/grounding rubric gates CI, and a live Ollama run is an opt-in recording run that writes `target/ai-eval/report.json`. The corpus result is reported as rubric cases passed, never as model accuracy. | Hosted CI has no model server, and rule 9 forbids an unmeasured accuracy claim. The parser contract and the no-invented-facts guard are deterministic and worth gating; answer quality needs a fixed model and human inspection, so it stays a documented external run. See ADR 0025. |
 | 2026-12-13 | The live evaluation builds its prompt with `InvestigationPromptInputs`, the same class production uses, and scores answers with a rubric-only `evaluateContent` beside the grounding check. Prompt v3 adds a completeness rule; corpus `2026-12-12.3` targets it. The first v3 live run passed 4/10 and omitted the reference and amounts; after the prompt required them, the final run passed 8/10 with 0 grounding violations and every summary naming the reference and both amounts. | The live helper had its own formatting and omitted the `batch` and `raised at` facts, so earlier runs evaluated a prompt production never sent. A rubric-only check separates content completeness from parser acceptance and from grounding. The rubric is a completeness proxy, not an accuracy measure, so the run's numbers are reported as rubric and grounding results only. See ADR 0025 revision. |
 
@@ -1045,7 +1085,14 @@ _Agents: list unresolved questions here instead of silently guessing._
   live-model accuracy has been measured, so none is claimed. See `docs/evaluation/README.md`.
 - Authentication is RS256: the gateway and the AI assistant sign, the other four services verify with the public
   key only. An external IdP remains the production target. See ADR 0007 and `docs/operations/secrets.md`.
-- No refresh tokens and no revocation: a token is valid until it expires (`JWT_TTL`, one hour by default).
+- Refresh tokens and revocation — **implemented (2026-12-17, ADR 0030)**: access tokens carry `token_use=access`
+  and live `JWT_TTL` (default `PT15M`); refresh tokens carry `token_use=refresh` and live `JWT_REFRESH_TTL`
+  (default `PT8H`). The shared decoder rejects refresh tokens on every API. `POST /api/v1/auth/refresh` rotates
+  the pair and revokes the old refresh token atomically; `POST /api/v1/auth/logout` revokes the presented access
+  and refresh tokens. Revoked token ids are kept in Redis until the token expires; refresh and logout answer `503`
+  if Redis is down, while login and normal requests do not need Redis. Backend services stay stateless and the
+  gateway enforces revocation; logout revokes one pair, not every session. An external IdP remains the production
+  target.
 - Gateway routing — **implemented** (Milestone 16): `spring-cloud-starter-gateway-server-webmvc` routes
   `/api/v1/transactions|payments|admin|settlements|reconciliation|ai` to the owning service, authenticates the
   bearer token, applies the Redis rate limit and adds `X-Correlation-Id` on the same servlet path. The Ingress
@@ -1075,7 +1122,10 @@ images and pick up the Hikari/postgres/HPA changes on their next build. The gate
   ~30 req/s on Compose), `docs/performance/load-test-2026-12-07.md` (saturation on Kubernetes, ~23 req/s
   plateau) and `docs/performance/reconciliation-2026-12-08.md` (all-unmatched batch: 751 rows/s at 5k, 799–944
   rows/s at 10k). AI investigation latency is measured separately and is a single-host, sequential number
-  (`docs/performance/ai-2026-12-14.md`); no throughput or concurrency result exists for it.
+  (`docs/performance/ai-2026-12-14.md`); the 2026-12-17 concurrency measurement
+  (`docs/performance/ai-concurrency-2026-12-17.md`) shows one model answer per batch and 20 s fallbacks for the
+  rest at 2, 4 and 8 concurrent calls (15 measured calls on one host, one Ollama container). That is a
+  fallback/latency result, not a throughput claim for a scaled deployment.
 - Circuit-breaker policy — **decided** (ADR 0008 revision): a transient failure never settles a payment, the
   attempt number advances so retries are real new attempts, and an open circuit is a retry/`503` rather than a
   declined payment. A payment parked `PENDING` after its event dead-letters is **recoverable** through
@@ -1098,8 +1148,11 @@ images and pick up the Hikari/postgres/HPA changes on their next build. The gate
   send spans. One producer → broker → consumer trace was captured and inspected on 2026-12-13 (trace
   `861559927f823017321606072a526023`: `payment-events send` in the payment outbox publisher and
   `payment-events receive` in the transaction consumer), and a gateway → transaction HTTP trace was inspected too.
-  The check also found a limit: the outbox publisher starts a new trace, so one trace does not run from the HTTP
-  request to the consumer. See `docs/observability/end-to-end-trace-2026-12-13.md`.
+  The check also found a limit: the outbox publisher started a new trace, so one trace did not run from the HTTP
+  request to the consumer. That gap was closed on 2026-12-14 by `TraceProvider` storing the request trace in the
+  outbox row: one Compose trace then held the HTTP spans, `outbox.publish TransactionCreated`, both Kafka sends
+  and the consumer spans of payment, reconciliation and transaction. See
+  `docs/observability/end-to-end-trace-2026-12-13.md`.
 - Grafana ships one provisioned dashboard and no alert rules; alerting needs a target service and an on-call
   story this project does not have.
 - Spring Boot 3.5 OSS support ended June 2026. Staying on 3.5.16 is deliberate (ADR 0001). Moving to Boot 4 would also move Spring AI to 2.x and needs an explicit `AGENTS.md` change.

@@ -63,3 +63,18 @@ Not verified: the GitHub Actions run of `deploy.yml` itself. It needs the `KUBE_
 cluster that GitHub can reach, and a local minikube is not one. The workflow changes above were exercised by
 running the same commands against minikube. With the Docker driver the Ingress address `192.168.49.2` is not
 reachable from the Windows host, so traffic checks used `kubectl port-forward` to the Ingress controller.
+
+To run the workflow once a cluster is reachable from GitHub:
+
+1. Publish images for a tag: push a `v*` tag (or run `docker-publish.yml` manually) so GHCR holds
+   `ghcr.io/<owner>/finflow-ai/<service>:<tag>` for all six services. Make the packages readable by the
+   repository if they are private.
+2. Create the cluster-side Secrets once: `finflow-secrets` (database and JWT settings) and `finflow-jwt-keys`
+   (the RSA pair from `scripts/deploy/jwt-keys.sh`). The workflow checks both and never creates a credential.
+3. Put a base64 kubeconfig for that cluster in the repository secret `KUBE_CONFIG` (Settings → Secrets and
+   variables → Actions). The kubeconfig must point at an API server the GitHub runner can reach.
+4. Run the `deploy` workflow with `workflow_dispatch` and the image tag (or push the `v*` tag). The run applies
+   the namespace, the PostgreSQL init ConfigMap and the manifests, waits for PostgreSQL, sets the six images and
+   waits for each rollout.
+5. Check `kubectl -n finflow get pods` and one gateway request. Record the run URL and result in this file; the
+   workflow has not been run end to end from GitHub yet.
