@@ -132,7 +132,7 @@ class TokenIssuanceIntegrationTest {
     @Test
     void refusesAnUnknownRoleWhenLoadingUsers() {
         assertThrows(IllegalArgumentException.class, () -> new AuthProperties(List.of(
-                new AuthProperties.User("bad.user", "{bcrypt}", Set.of("SUPERUSER")))));
+                new AuthProperties.User("bad.user", "{bcrypt}", Set.of("SUPERUSER"))), null));
     }
 
     private static String credentials(String username, String password) {
@@ -149,7 +149,7 @@ class TokenIssuanceIntegrationTest {
         AuthProperties authProperties() {
             return new AuthProperties(List.of(
                     new AuthProperties.User(OPERATOR, ENCODER.encode(OPERATOR_PASSWORD), Set.of("OPERATOR")),
-                    new AuthProperties.User(ADMIN, ENCODER.encode(ADMIN_PASSWORD), Set.of("ADMIN"))));
+                    new AuthProperties.User(ADMIN, ENCODER.encode(ADMIN_PASSWORD), Set.of("ADMIN"))), null);
         }
     }
 }

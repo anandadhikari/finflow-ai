@@ -48,8 +48,10 @@ only `jwt-public.pem`, so the private key never reaches those pods.
 
 ## Rotating the keys
 
-Rotation invalidates every issued token at once, because the old signatures stop verifying. A one-hour TTL bounds
-that impact; there is no refresh token to revoke (ADR 0023).
+Rotation invalidates every issued token at once, including refresh tokens, because the old signatures stop
+verifying; clients sign in again. Access tokens live 15 minutes and refresh tokens 8 hours by default
+(`JWT_TTL`, `JWT_REFRESH_TTL`), which bounds that impact. For a single-token sign-out use
+`POST /api/v1/auth/logout` (ADR 0030).
 
 ```bash
 # 1. new pair
@@ -75,8 +77,10 @@ private key, and the failure is a `401` on a valid token.
 
 - The key loading and the decoder are covered by `JwtIssuerTest`: a token from the same pair is accepted, a token
   from another pair is rejected, a token with another issuer is rejected, an HS256 token signed with a shared
-  secret is rejected, an expired token is rejected, and a missing or non-PEM key stops startup with a message that
-  names the variable.
+  secret is rejected, an expired token is rejected, a refresh token is rejected on the API decoder and accepted
+  only by the refresh decoder, an access token is rejected by the refresh decoder, an access token without the
+  newer `token_use` claim still verifies, and a missing or non-PEM key stops startup with a message that names the
+  variable.
 - Rotation was run on the Compose stack on 2026-12-14 with the earlier HS256 scheme: a token obtained before the
   change answered `200`; after a new `JWT_SECRET` and a recreate of all six services the same token answered `401`,
   and a token obtained with the new secret answered `200`.
@@ -117,3 +121,22 @@ was not tested straight at the service: the port-forward to the old pod ended wh
 Lessons for the runbook: save the old token to a file before rotating if it is to be replayed, and restart the
 port-forward after the rollout because pod-forward tunnels do not follow a replaced pod. `secrets/jwt` now holds
 the current (git-ignored) pair and the cluster Secret holds the same pair.
+
+## Closing the old-token gap, 2026-12-17
+
+The Kubernetes rotation above tested the old token at the gateway, but not straight at transaction-service. That
+check was run on the Compose stack (the same service code, gateway and transaction-service with the public key
+only):
+
+| Step | Result |
+|---|---|
+| Token pair obtained before rotation, access token through the gateway and straight at transaction-service `:8081` | `200`, `200` |
+| After `scripts/deploy/jwt-keys.sh` and `--force-recreate` of all six services (all six readiness `200`): old access token through the gateway | `401` |
+| The same old access token straight at transaction-service `:8081` | `401` |
+| The old refresh token at `POST /api/v1/auth/refresh` | `401` |
+| New login after rotation: access token through the gateway and straight at transaction-service | `200`, `200` |
+| The new refresh token at `POST /api/v1/auth/refresh` | `200` |
+
+The original pair was then restored from a backup and the six services recreated, so `secrets/jwt` and the
+Kubernetes Secret again hold the same pair; a login with the restored pair answered `200` at the gateway and at
+transaction-service. Rotation still invalidates access and refresh tokens together (ADR 0030).

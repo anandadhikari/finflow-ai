@@ -16,6 +16,8 @@ public class GatewaySecurityConfig {
         http.authorizeHttpRequests(authorize -> authorize
                 .requestMatchers(
                         "/api/v1/auth/token",
+                        "/api/v1/auth/refresh",
+                        "/api/v1/auth/logout",
                         "/actuator/health/**",
                             "/error",   // aggregate, liveness and readiness (Kubernetes probes)
                         "/actuator/info",

@@ -1,6 +1,8 @@
 package com.finflow.gateway.exception;
 
 import com.finflow.gateway.auth.InvalidCredentialsException;
+import com.finflow.gateway.auth.InvalidRefreshTokenException;
+import com.finflow.gateway.auth.RevocationStoreUnavailableException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
@@ -26,6 +28,21 @@ public class GlobalExceptionHandler {
                                                               HttpServletRequest request) {
         log.info("Rejected a token request from {}", request.getRemoteAddr());
         return error(HttpStatus.UNAUTHORIZED, exception.getMessage(), request, List.of());
+    }
+
+    @ExceptionHandler(InvalidRefreshTokenException.class)
+    ResponseEntity<ApiErrorResponse> handleInvalidRefreshToken(InvalidRefreshTokenException exception,
+                                                               HttpServletRequest request) {
+        return error(HttpStatus.UNAUTHORIZED, exception.getMessage(), request, List.of());
+    }
+
+    @ExceptionHandler(RevocationStoreUnavailableException.class)
+    ResponseEntity<ApiErrorResponse> handleRevocationStoreUnavailable(RevocationStoreUnavailableException exception,
+                                                                      HttpServletRequest request) {
+        log.warn("Revocation store is unavailable while handling {}: {}",
+                request.getRequestURI(), exception.getCause() == null ? exception : exception.getCause().toString());
+        return error(HttpStatus.SERVICE_UNAVAILABLE,
+                "Revocation store is unavailable; retry later", request, List.of());
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

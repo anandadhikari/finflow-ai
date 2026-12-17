@@ -95,7 +95,8 @@ server:
 finflow:
   security:
     issuer: ${JWT_ISSUER:finflow}
-    ttl: ${JWT_TTL:PT1H}
+    # Short-lived access tokens; a refresh token renews the session (JWT_REFRESH_TTL, eight hours by default).
+    ttl: ${JWT_TTL:PT15M}
     # RS256: the gateway signs with the private key and every service verifies with the public key.
     private-key-path: ${JWT_PRIVATE_KEY_PATH:}
     public-key-path: ${JWT_PUBLIC_KEY_PATH:}
@@ -106,6 +107,8 @@ finflow:
       enabled: ${RATE_LIMIT_ENABLED:true}
       requests-per-minute: ${RATE_LIMIT_REQUESTS_PER_MINUTE:60}
   auth:
+    # Lifetime of a refresh token. Each refresh issues a new pair and revokes the pair it replaces.
+    refresh-ttl: ${JWT_REFRESH_TTL:PT8H}
     # BCrypt hashes only. Generate one with:
     #   docker run --rm httpd:alpine htpasswd -nbB '' 'your-password' | cut -d: -f2
     users:

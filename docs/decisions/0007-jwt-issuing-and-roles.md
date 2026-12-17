@@ -71,8 +71,10 @@ unknown user get the same 401, so the endpoint cannot be used to enumerate accou
   The AI assistant holds the private key too, because it mints its own `SERVICE` token; that is the remaining
   trade-off, recorded in `docs/operations/secrets.md`. An external IdP with JWKS stays the production target and
   would replace `JwtIssuer` and the `JwtDecoder` bean only.
-- **No refresh tokens, no revocation.** A token is valid until it expires (`JWT_TTL`, one hour by default);
-  logging out does not invalidate it. Short TTLs are the only mitigation today.
+- ~~**No refresh tokens, no revocation.**~~ **Changed on 2026-12-17:** access tokens live `JWT_TTL` (15 minutes by
+  default), a refresh token rotates at `POST /api/v1/auth/refresh`, and `POST /api/v1/auth/logout` revokes the
+  presented pair through a gateway deny list of token ids in Redis. Backends stay stateless; the gateway enforces
+  revocation. An external IdP remains the production target. See ADR 0030.
 - **The user directory is static.** Users are configuration, not a table; there is no password policy, no
   lockout, and no self-service. A real deployment replaces `AuthProperties` with an identity provider.
 - **Routing was added later.** The gateway now routes `/api/v1` behind the Ingress (ADR 0011); backend ports

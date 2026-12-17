@@ -169,6 +169,49 @@ class JwtIssuerTest {
                 () -> configuration.jwtIssuer(properties, Clock.systemUTC()).issue("ops.alice", Set.of()));
     }
 
+    @Test
+    void refreshTokensAreRejectedOnApisAndAcceptedOnlyByTheRefreshDecoder() throws IOException {
+        SecurityProperties properties = properties(keys);
+        JwtIssuer issuer = configuration.jwtIssuer(properties, Clock.systemUTC());
+
+        String refresh = issuer.issueRefresh("ops.alice", Set.of(FinflowRoles.OPERATOR.name()),
+                Duration.ofHours(8));
+        Jwt decoded = JwtVerification.refreshTokenDecoder(properties).decode(refresh);
+
+        assertEquals("refresh", decoded.getClaimAsString("token_use"));
+        assertEquals("ops.alice", decoded.getSubject());
+        assertEquals(List.of("OPERATOR"), decoded.getClaimAsStringList("roles"));
+        assertTrue(decoded.getExpiresAt().isAfter(decoded.getIssuedAt().plus(Duration.ofHours(7))));
+        assertThrows(JwtException.class, () -> configuration.jwtDecoder(properties).decode(refresh),
+                "a refresh token must never work as an API bearer token");
+
+        String access = issuer.issue("ops.alice", Set.of(FinflowRoles.OPERATOR.name()));
+        assertEquals("access", configuration.jwtDecoder(properties).decode(access).getClaimAsString("token_use"));
+        assertThrows(JwtException.class,
+                () -> JwtVerification.refreshTokenDecoder(properties).decode(access),
+                "an access token must not be accepted for refresh");
+    }
+
+    @Test
+    void accessTokensWithoutTokenUseClaimStillVerify() throws IOException {
+        SecurityProperties properties = properties(keys);
+        // Tokens issued before the token_use claim existed must keep working until they expire.
+        String legacy = io.jsonwebtoken.Jwts.builder()
+                .id("legacy-token")
+                .issuer(ISSUER)
+                .subject("ops.alice")
+                .claim("roles", List.of(FinflowRoles.OPERATOR.name()))
+                .issuedAt(new Date())
+                .expiration(new Date(System.currentTimeMillis() + 600_000))
+                .signWith(JwtKeys.privateKey(properties), io.jsonwebtoken.Jwts.SIG.RS256)
+                .compact();
+
+        Jwt jwt = configuration.jwtDecoder(properties).decode(legacy);
+        assertEquals("ops.alice", jwt.getSubject());
+        assertThrows(JwtException.class,
+                () -> JwtVerification.refreshTokenDecoder(properties).decode(legacy));
+    }
+
     private SecurityProperties properties(Path directory) throws IOException {
         KeyPaths paths = writePair(directory);
         return new SecurityProperties(ISSUER, Duration.ofHours(1), paths.privatePath(), paths.publicPath());

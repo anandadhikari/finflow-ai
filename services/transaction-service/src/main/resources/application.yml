@@ -32,7 +32,7 @@ server:
 finflow:
   security:
     issuer: ${JWT_ISSUER:finflow}
-    ttl: ${JWT_TTL:PT1H}
+    ttl: ${JWT_TTL:PT15M}
     # No default: the service refuses to start without a real secret (AGENTS.md rule 10).
     public-key-path: ${JWT_PUBLIC_KEY_PATH:}
   kafka:

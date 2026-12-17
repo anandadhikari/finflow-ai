@@ -126,7 +126,7 @@ class RateLimitIntegrationTest {
         @Primary
         AuthProperties authProperties() {
             return new AuthProperties(java.util.List.of(new AuthProperties.User(
-                    OPERATOR, new BCryptPasswordEncoder().encode(PASSWORD), Set.of("OPERATOR"))));
+                    OPERATOR, new BCryptPasswordEncoder().encode(PASSWORD), Set.of("OPERATOR"))), null);
         }
     }
 }

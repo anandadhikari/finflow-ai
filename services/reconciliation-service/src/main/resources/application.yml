@@ -35,7 +35,7 @@ server:
 finflow:
   security:
     issuer: ${JWT_ISSUER:finflow}
-    ttl: ${JWT_TTL:PT1H}
+    ttl: ${JWT_TTL:PT15M}
     public-key-path: ${JWT_PUBLIC_KEY_PATH:}
   kafka:
     consumer-group: reconciliation-service

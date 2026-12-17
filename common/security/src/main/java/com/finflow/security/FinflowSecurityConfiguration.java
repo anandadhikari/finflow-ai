@@ -7,10 +7,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
-import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
-import org.springframework.security.oauth2.jwt.JwtValidators;
-import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 
@@ -38,14 +35,13 @@ public class FinflowSecurityConfiguration {
         return new JwtIssuer(properties, clock);
     }
 
-    /** Validates the RS256 signature, issuer and timestamps. A token from another issuer is rejected. */
+    /**
+     * Validates the RS256 signature, issuer and timestamps. A token from another issuer and a refresh token (which
+     * carries {@code token_use=refresh}) are rejected on every API.
+     */
     @Bean
     public JwtDecoder jwtDecoder(SecurityProperties properties) {
-        NimbusJwtDecoder decoder = NimbusJwtDecoder.withPublicKey(JwtKeys.publicKey(properties))
-                .signatureAlgorithm(SignatureAlgorithm.RS256)
-                .build();
-        decoder.setJwtValidator(JwtValidators.createDefaultWithIssuer(properties.issuer()));
-        return decoder;
+        return JwtVerification.accessTokenDecoder(properties);
     }
 
     /** Maps the {@code roles} claim to {@code ROLE_*} authorities. */

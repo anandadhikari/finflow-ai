@@ -12,6 +12,7 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 
 import java.util.List;
 import java.util.Set;
@@ -49,6 +50,24 @@ class RateLimitUnavailableIntegrationTest {
         mockMvc.perform(login()).andExpect(status().isOk());
     }
 
+    @Test
+    void loginWorksButRefreshAndLogoutFailClosedWhenRedisIsUnreachable() throws Exception {
+        MvcResult login = mockMvc.perform(login()).andExpect(status().isOk()).andReturn();
+        String body = login.getResponse().getContentAsString();
+        String refresh = body.replaceAll(".*\"refreshToken\":\"([^\"]+)\".*", "$1");
+
+        mockMvc.perform(post("/api/v1/auth/refresh")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"refreshToken\":\"%s\"}".formatted(refresh)))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.message").value("Revocation store is unavailable; retry later"));
+        mockMvc.perform(post("/api/v1/auth/logout")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"refreshToken\":\"%s\"}".formatted(refresh)))
+                .andExpect(status().isServiceUnavailable());
+    }
+
     private static org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder login() {
         return post("/api/v1/auth/token")
                 .contentType(MediaType.APPLICATION_JSON)
@@ -62,7 +81,7 @@ class RateLimitUnavailableIntegrationTest {
         @Primary
         AuthProperties authProperties() {
             return new AuthProperties(List.of(new AuthProperties.User(
-                    OPERATOR, new BCryptPasswordEncoder().encode(PASSWORD), Set.of("OPERATOR"))));
+                    OPERATOR, new BCryptPasswordEncoder().encode(PASSWORD), Set.of("OPERATOR"))), null);
         }
     }
 }
