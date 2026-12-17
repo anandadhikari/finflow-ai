@@ -158,14 +158,14 @@ the set version is now `2026-12-16.1` (`labelledBy` stays `Buffy`). A score from
 with the reviewed label set**, not an accuracy figure, and only that wording may be used when it is quoted. Any
 later change to a reference answer or a point must bump `version` and repeat the review.
 
-Measured on 2026-12-14 with llama3.2 through Ollama, label set `2026-12-14.1`,
-`reports/2026-12-14-labelled-qa-10.json`:
+Measured with llama3.2 through Ollama:
 
 | Run | Prompt | Cases stating every point | Points stated | Grounding violations | Timed out |
 |---|---|---|---|---|---|
 | `2026-12-14-labelled-qa-10.json` | v3, 300 s timeout | 3/10 | 21/30 (70.0%) | 0 | 1 |
 | `2026-12-14-labelled-qa-10-v4.json` | v4, 300 s timeout | 6/10 | 24/30 (80.0%) | 0 | 1 |
 | `2026-12-14-labelled-qa-10-v3-widened.json` | v3, 180 s timeout, wider wording | 3/10 | 21/30 (70.0%) | 0 | 1 |
+| `2026-12-17-labelled-qa-10.json` | v3, 120 s timeout, max 512 tokens, repeat penalty 1.3 | 4/10 | 24/30 (80.0%) | 0 | 0 |
 
 The first line is label set `2026-12-14.1`; the other two use `2026-12-14.2`, which accepts more wording for the
 duplicate and the pending point ("listed twice", "repeated", "two lines", "not yet confirmed", "no final status")
@@ -177,17 +177,24 @@ The point score sees the sentence and the grounding check does not flag it, beca
 the three duplicate and missing answers in the v4 report to see it. That is why v4 is deleted and why
 `AnswerFactChecker` now treats that sentence as a contradiction unless the match status is `DUPLICATE_SETTLEMENT`.
 
-Those runs were made while the set was still a draft. The reference answers and points are the same text that the
-owner accepted on 2026-12-16 (then versioned `2026-12-14.1` / `2026-12-14.2`, now `2026-12-16.1`), so the figures
-are point agreement with the reviewed label set, not an accuracy figure. No live run was made after the review.
+The first three runs were made while the set was still a draft (then versioned `2026-12-14.1` / `2026-12-14.2`).
+The reference answers and points are the same text that the owner accepted on 2026-12-16 (`2026-12-16.1`), so the
+figures are point agreement with the reviewed label set, not an accuracy figure.
+
+The 2026-12-17 run is the first live run after the review, on label set `2026-12-16.1`. It stated 24 of 30 points
+(80.0%) in 4 of 10 cases, with 0 grounding violations, 0 rejected answers and 0 model errors, in 53.4 s of total
+model time. The three 2026-12-14 runs each had one timeout on `amount-mismatch-small`; that case now answers
+3/3 in 4.3 s. The other cases still miss the duplicate and pending conditions, which the model leaves out of
+the summary; every answer names the transaction reference and both amounts.
 
 The wider wording did not change the v3 score. The misses are not a choice of words: the model leaves the
-duplicate and the pending condition out of the summary. Every answer does name the transaction reference and both
-amounts.
+duplicate and the pending condition out of the summary.
 
-One case, `amount-mismatch-small` ("How far apart are the two amounts?"), timed out in all three runs while every
-other case answered in 4 to 10 s; it is recorded as a miss, because a timeout is what an operator sees as the
-deterministic fallback.
+One case, `amount-mismatch-small` ("How far apart are the two amounts?"), timed out in all three 2026-12-14 runs
+while every other case answered in 4 to 10 s. The cause was a model repetition loop in `possibleCauses`
+(`...gateway's gateway's...`) that ran until the client timeout. The chat call now caps output at 512 tokens
+(`AI_CHAT_MAX_TOKENS`, default 512) and raises Ollama's `repeat_penalty` to 1.3 (`AI_CHAT_REPEAT_PENALTY`), the
+same options the live harness sends. On 2026-12-17 the case parsed and met all three points in 4.3 s.
 
 ## Open items - status
 

@@ -60,6 +60,8 @@ class OllamaAnswerGeneratorTest {
                 .model(MODEL)
                 .format("json")
                 .temperature(0.1)
+                .numPredict(512)
+                .repeatPenalty(1.3)
                 .build();
         OllamaChatModel chatModel = OllamaChatModel.builder()
                 .ollamaApi(api)
@@ -79,6 +81,10 @@ class OllamaAnswerGeneratorTest {
         assertEquals(MODEL, request.path("model").asText(), "the request must name the configured model");
         assertEquals("json", request.path("format").asText(), "the request must ask for JSON mode");
         assertFalse(request.path("stream").asBoolean(true), "the blocking call must not stream");
+        assertEquals(512, request.path("options").path("num_predict").asInt(),
+                "the output must be capped so a looping generation ends instead of hitting the timeout");
+        assertEquals(1.3, request.path("options").path("repeat_penalty").asDouble(), 0.0001,
+                "the repetition penalty must make a repeated phrase loop unlikely");
 
         JsonNode messages = request.path("messages");
         assertEquals(2, messages.size(), "a system message and a user message must be sent");

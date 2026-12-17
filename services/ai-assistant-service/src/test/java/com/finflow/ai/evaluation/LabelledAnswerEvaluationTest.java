@@ -235,7 +235,7 @@ class LabelledAnswerEvaluationTest {
         request.put("model", model);
         request.put("stream", false);
         request.put("format", "json");
-        request.put("options", Map.of("temperature", 0.1));
+        request.put("options", Map.of("temperature", 0.1, "num_predict", 512, "repeat_penalty", 1.3));
         request.put("messages", List.of(
                 Map.of("role", "system", "content", systemPrompt),
                 Map.of("role", "user", "content", userPrompt)));

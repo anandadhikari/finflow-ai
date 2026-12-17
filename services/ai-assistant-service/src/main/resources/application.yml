@@ -27,6 +27,12 @@ spring:
         options:
           model: ${AI_CHAT_MODEL:llama3.2}
           temperature: 0.1
+          # Bounded output: on some questions llama3.2 keeps generating until the client timeout, and the
+          # operator then gets the fallback. The prompt asks for at most a few sentences; 512 tokens is ample.
+          num-predict: ${AI_CHAT_MAX_TOKENS:512}
+          # Above Ollama's 1.1 default: llama3.2 otherwise falls into a repetition loop in possibleCauses on some
+          # questions ("...gateway's gateway's..."), which used to run until the client timeout.
+          repeat-penalty: ${AI_CHAT_REPEAT_PENALTY:1.3}
           # The investigation prompt requires a single JSON object; JSON mode makes the model honour it.
           format: json
       embedding:
@@ -40,7 +46,7 @@ server:
 finflow:
   security:
     issuer: ${JWT_ISSUER:finflow}
-    ttl: ${JWT_TTL:PT1H}
+    ttl: ${JWT_TTL:PT15M}
     private-key-path: ${JWT_PRIVATE_KEY_PATH:}
     public-key-path: ${JWT_PUBLIC_KEY_PATH:}
   ai:
