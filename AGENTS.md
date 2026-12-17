@@ -606,8 +606,8 @@ access-token revocation were implemented on 2026-12-17 (ADR 0030); an external I
 decision (ADR 0007). The chaos/canary exercise on a cluster was run on 2026-12-16 (see the last entry). Release operations — alerts with Alertmanager routing, a deploy workflow, per-database backup/restore and
 TLS on the Ingress — are documented in `docs/operations/` (ADR 0028).
 **Last updated:** _2026-12-17 — refresh tokens and revocation (ADR 0030), bounded AI generation with a new live
-labelled run, an AI concurrency measurement, and the old-token check straight at transaction-service (see the
-last entries below)._
+labelled run, an AI concurrency measurement, the old-token check straight at transaction-service, and the cluster
+re-run of refresh, revocation and rotation with the new images (see the last entries below)._
 
 **2026-12-08 — Milestone 17:** the reconciliation service publishes `ReconciliationExceptionOpened`
 through its own outbox (Flyway `V3`), and the new `notification-service` consumes it in group
@@ -899,6 +899,23 @@ open rows in `docs/evaluation/README.md` are closed, and `LabelledAnswerEvaluati
 - **Still external / closed:** the GitHub Actions `deploy.yml` run still needs `KUBE_CONFIG` for a cluster GitHub
   can reach; steps for that run are now written in `docs/operations/releases.md`. The outbox trace-continuity gap
   found on 2026-12-13 was already closed on 2026-12-14, and the 2026-12-13 note now says so.
+
+**2026-12-17 — Refresh, revocation and rotation re-run on minikube with the new images:** minikube (v1.39.0, Docker
+driver, Kubernetes v1.37.0) restarted; the six current images were loaded with `minikube image load` and the six
+Deployments rolled one at a time. The HPAs were removed and each service was held at one replica during the run
+(the 8 GB node thrashed when all HPAs scaled to maximum on startup) and re-applied from `hpa.yaml` afterwards.
+Applying the updated `configmap.yaml` was needed to move `JWT_TTL` from the old `PT1H` to `PT15M`: before that a
+login showed `expiresIn=3600`, after it `expiresIn=900`.
+- Through the Ingress with the new gateway image: login `200` with a refresh token; refresh token used as bearer
+  `401`; access token `200`; refresh `200` with a new pair; old refresh reused `401`; new access `200`; logout
+  `204`; revoked access `401`; revoked refresh `401`; valid token straight at transaction-service `200`.
+- Rotation on the cluster: new pair from `scripts/deploy/jwt-keys.sh`, `finflow-jwt-keys` replaced, all six
+  Deployments restarted with rollouts finished; the cluster Secret and `secrets/jwt` public keys matched; the old
+  access token answered `401` at the gateway and `401` straight at transaction-service, the old refresh token
+  `401`; a new login (`expiresIn=900`) answered `200` at the gateway and straight at the service, new refresh
+  `200`; logout `204` and the revoked access token `401`; `transaction-service` mounted only `jwt-public.pem`,
+  `api-gateway` mounted both keys. `secrets/jwt` and the cluster Secret now hold this new pair. Details are in
+  `docs/operations/secrets.md`.
 
 ### Decision log
 _Record key decisions here and as ADRs in `docs/decisions/`._

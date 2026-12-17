@@ -140,3 +140,48 @@ only):
 The original pair was then restored from a backup and the six services recreated, so `secrets/jwt` and the
 Kubernetes Secret again hold the same pair; a login with the restored pair answered `200` at the gateway and at
 transaction-service. Rotation still invalidates access and refresh tokens together (ADR 0030).
+
+## Refresh, revocation and rotation on minikube with the new images, 2026-12-17
+
+The cluster (minikube v1.39.0, Docker driver, Kubernetes v1.37.0, namespace `finflow`) was started again and the
+six current images were loaded with `minikube image load`. Each deployment was rolled once, one at a time, to the
+new image. During the run the six HPAs were removed and every service was held at one replica, because the 8 GB
+node thrashed when all HPAs scaled to their maximum on startup; the HPAs were re-applied from
+`infrastructure/kubernetes/hpa.yaml` afterwards. The updated `configmap.yaml` was applied: the first login showed
+`expiresIn=3600`, which came from the old `JWT_TTL: PT1H` still in the cluster ConfigMap; after applying the
+manifest and restarting, logins showed `expiresIn=900` (PT15M).
+
+All requests below went through the Ingress (`https://finflow.local` via a port-forward to
+`ingress-nginx-controller`, `curl -k --connect-to`). "Straight at transaction-service" used
+`kubectl -n finflow port-forward svc/transaction-service 18081:8081`.
+
+| Check | Result |
+|---|---|
+| Login with the operator credentials | `200`, `expiresIn=900`, refresh token present |
+| Refresh token presented as a bearer token | `401` |
+| Access token, `GET /api/v1/transactions` | `200` |
+| `POST /api/v1/auth/refresh` with the refresh token | `200`, new access and new refresh token |
+| Old refresh token used again | `401` |
+| New access token | `200` |
+| `POST /api/v1/auth/logout` with the new pair | `204` |
+| Revoked access token at the gateway | `401` |
+| Revoked refresh token at `/api/v1/auth/refresh` | `401` |
+| Valid token straight at transaction-service | `200` |
+
+Rotation was then run on the cluster with the new images:
+
+1. A token pair was obtained before rotation: the old access token answered `200` at the gateway.
+2. `scripts/deploy/jwt-keys.sh` created a new pair, `finflow-jwt-keys` was replaced from the new files, and all
+   six Deployments were restarted one at a time; all six `rollout status` commands finished.
+3. The public key in the cluster Secret and `secrets/jwt/jwt-public.pem` had the same SHA-256 hash.
+4. The old access token answered `401` at the gateway and `401` straight at transaction-service `:18081`.
+5. The old refresh token answered `401` at `/api/v1/auth/refresh`.
+6. A new login answered `expiresIn=900`; the new access token answered `200` at the gateway and `200` straight
+   at transaction-service, and the new refresh token answered `200` at `/api/v1/auth/refresh`.
+7. Logout with the new access token answered `204`, and the revoked access token then answered `401` at the
+   gateway.
+8. `transaction-service` mounted only `jwt-public.pem` in `/etc/finflow-jwt`; `api-gateway` mounted
+   `jwt-private.pem` and `jwt-public.pem`.
+
+`secrets/jwt` (git-ignored) and the cluster Secret `finflow-jwt-keys` now hold this new rotated pair; the earlier
+pair is no longer current. Refresh/revocation and rotation checks passed on the cluster with the new images.
