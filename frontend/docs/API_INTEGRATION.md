@@ -174,11 +174,11 @@ Behavior:
   `refundedAt` is set when the gateway confirms.
 - Events are oldest first; `publishedAt: null` means the outbox row is waiting for Kafka.
 - **Money precision (gap G6):** REST DTOs serialize `BigDecimal` as JSON numbers, unlike event
-  payloads which use strings. The UI validates the amount as a decimal string and converts for
-  display; at M3 verify whether the backend accepts a decimal string as `amount` (Jackson default
-  coercion may accept it) and decide whether to request backend string serialization for REST too.
-  Do not use floating-point arithmetic for money. Display amounts with `Intl.NumberFormat` using
-  the returned currency; do not compute new totals in the UI.
+  payloads which use strings. **Live check 2026-12-17 UTC:** a created transaction returned a JSON
+  number and displayed as `INR 2,500.00`; the UI's `formatMoney` keeps decimal strings exact with
+  BigInt grouping and does not do arithmetic. The backend gap (REST emits numbers, not strings)
+  remains. Do not use floating-point arithmetic for money. Display amounts with the returned
+  currency; do not compute new totals in the UI.
 
 ## 5. Payment API
 
@@ -351,9 +351,11 @@ CSV and matching notes:
   does not include `exceptionsCreated`; do not fabricate it on a revisit.
 - Exceptions: all actions are one-shot and `409` on state conflict. `resolvedBy` comes from the
   token subject. Reopen clears visible resolution fields; the audit row is not exposed by API.
-- Projection rebuild `status` is expected to be `STARTED | COMPLETED | FAILED`; verify exact enum
-  spelling when exercising the endpoint (gap G17). `failedEvents > 0` means failure; show error
-  and audit id.
+- Projection rebuild `status` is expected to be `STARTED | COMPLETED | FAILED`. **Live check
+  2026-12-17 UTC:** the endpoint returned `COMPLETED` for 27,097 events with 0 failed (gap G17
+  confirmed). `failedEvents > 0` means failure; show error and audit id. The rebuild can take tens
+  of seconds on a large event store, so the UI uses a 180 s timeout and a timeout-specific warning
+  that the backend may still finish.
 
 ## 7. Notification API
 
@@ -553,5 +555,12 @@ despite docs saying SERVICE; UI never calls it.
   investigation (degraded allowed), questions, knowledge search/upload (ADMIN), admin requeue/replay/
   rebuild. Record only observed results in docs when done. No frontend doc may claim these passed
   before they are actually run.
+- **Live check 2026-12-17 UTC (Compose stack):** 17 browser steps passed with 0 console/page errors.
+  Observed: login, refresh after reload, logout; transaction create and settlement; refund; payment
+  lookup with attempts; settlement upload, run, batch filter and results; exception
+  assign/resolve/reopen/ignore/reopen; notification list/detail/link; AI investigation (one cold-model
+  degraded fallback, then a model answer); deterministic question; knowledge upload and live vector
+  search; admin DLT replay and projection rebuild (`COMPLETED`, 27,097 events, 0 failed). Not rechecked
+  live: transaction idempotency replay `200`, payment retry, valid outbox requeue, 429 handling.
 - When backend DTOs change, update `types` in feature folders, fixtures, MSW handlers and this doc
   in the same change.

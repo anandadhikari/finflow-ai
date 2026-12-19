@@ -1,10 +1,11 @@
 # FinFlow AI Frontend
 
-Operator web console for FinFlow AI. **Status (2026-12-17):** M3–M6 implemented locally and
-uncommitted; M8 container, Compose, Kubernetes manifests and CI workflow added. All checks below
-were measured on 2026-12-17. Axe scans, manual accessibility checks, responsive-width checks, the
-full E2E journey suite, `@live` E2E, full-stack Compose and a Kubernetes cluster run are still open.
-See [docs/PROJECT_ROADMAP.md](docs/PROJECT_ROADMAP.md) for details.
+Operator web console for FinFlow AI. **Status (2026-12-17 UTC):** M3–M8 code and deployment files
+are committed and pushed; two E2E fixes from 2026-12-18 (IST) are local changes. All checks below
+were measured on 2026-12-17/18. Mocked Playwright journeys, axe scans, responsive checks and a live
+full-stack browser run against local Compose pass. Manual accessibility checks, Firefox/WebKit,
+zoom/reflow, a committed `@live` Playwright suite and a Kubernetes cluster run are still open. See
+[docs/PROJECT_ROADMAP.md](docs/PROJECT_ROADMAP.md) for details.
 
 The frontend is a single-page application (SPA) that talks only to the backend API gateway at
 `/api/v1`. It does not read service databases and it never calculates financial truth. Java code in
@@ -78,9 +79,21 @@ Tests use Vitest + jsdom + React Testing Library with a stateful MSW mock API
 (`src/test/mocks/handlers/index.ts`). Playwright tests use a stateful browser-level API mock
 (`e2e/fixtures/mock-api.ts`) and cover feature journeys (`e2e/journeys/`), axe WCAG A/AA scans
 (`e2e/quality/axe.spec.ts`), responsive checks at 375/768/1024/1280 px
-(`e2e/quality/responsive.spec.ts`), a Pixel 7 mobile journey and shell/auth smoke. `@live` tests
-are not written or run. Manual keyboard/screen-reader checks, zoom/reflow and Firefox/WebKit are
-still open; see the roadmap M7 results for the measured counts and fixes.
+(`e2e/quality/responsive.spec.ts`), a Pixel 7 mobile journey and shell/auth smoke. A committed
+`@live` Playwright suite is not written yet; the live check below used a temporary browser script.
+Manual keyboard/screen-reader checks, zoom/reflow and Firefox/WebKit are still open; see the
+roadmap M7 results for the measured counts and fixes.
+
+Live full-stack run (2026-12-17 UTC, Compose stack with all six services, PostgreSQL, Kafka, Redis,
+frontend and Ollama): the gateway API smoke passed and 17 browser steps passed against the real
+backend with 0 console/page errors. Steps covered operator login, session refresh after reload,
+transaction create + settlement, refund, payment lookup with attempts, settlement upload + run,
+batch filter, exception assign/resolve/reopen/ignore/reopen, live AI investigation (one cold-model
+run returned the degraded fallback; the next returned a model answer), insights window, notification
+list/detail/link, operator guards, admin login, knowledge upload + live vector search, DLT replay
+and projection rebuild (`COMPLETED`, 27,097 events, 0 failed). Two defects were found and fixed:
+the Nginx CSP blocked an inlined data-URL font (`font-src 'self' data:`), and the projection
+rebuild used the 15 s default timeout (now 180 s with a timeout-specific warning).
 
 ## Container and deployment
 
@@ -95,17 +108,19 @@ docker compose --profile app up -d --build
 
 Verified locally: image builds; container runs as `uid=101(nginx)`; `/healthz` returns 200;
 deep links return `index.html`; hashed assets are cached as immutable; CSP, nosniff,
-Referrer-Policy, Permissions-Policy and X-Frame-Options headers are present. `docker compose
---profile app config -q` passes. Not verified: full Compose stack login/API flow, Kubernetes
-cluster deployment (`infrastructure/kubernetes/frontend.yaml`), ingress TLS, and the GitHub
-Actions workflow (`.github/workflows/frontend.yml`). See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+Referrer-Policy, Permissions-Policy and X-Frame-Options headers are present. The frontend ran in
+the full Compose stack and served the live browser run through the gateway at
+`http://localhost:8080`; allowed-origin preflight returned 200. Not verified: Kubernetes cluster
+deployment (`infrastructure/kubernetes/frontend.yaml`), ingress TLS, and the GitHub Actions
+workflow (`.github/workflows/frontend.yml`). See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ## Known limitations and backend gaps
 
 - No batch list, payment list or investigation/audit list API exists. The UI uses lookup forms and
   browser-only recent ids/batches instead of inventing lists.
-- Live contract checks (G6 money amount format, G17 rebuild status spelling) were not run against
-  a running backend; tests validate against MSW fixtures built from backend source.
+- The live contract check was run against local Compose on 2026-12-17 UTC. REST money fields
+  arrived as JSON numbers and displayed with currency (for example `INR 2,500.00`); gap G6 remains
+  a backend issue. Projection rebuild returned `COMPLETED` (gap G17 confirmed).
 - Accessibility and responsive checks beyond automated component tests were not completed.
 
 ## Documentation

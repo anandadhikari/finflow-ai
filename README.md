@@ -250,8 +250,11 @@ forwards `/api/v1` to the backend Services, so an API call through the Ingress r
 
 ## Frontend
 
-The operator SPA lives in [`frontend/`](frontend/README.md) (React 19 + Vite + TypeScript, uncommitted
-local work as of 2026-12-17). It calls only the gateway at `/api/v1` with Bearer tokens.
+The operator SPA lives in [`frontend/`](frontend/README.md) (React 19 + Vite + TypeScript, committed
+and pushed; E2E fixes from 2026-12-18 are local changes). It calls only the gateway at `/api/v1`
+with Bearer tokens. A live browser run against the Compose stack passed on 2026-12-17 UTC (17 steps:
+login, refresh, transactions, refund, payment lookup, settlement/reconciliation, exceptions, AI,
+notifications, knowledge search and admin operations).
 
 ```bash
 cd frontend

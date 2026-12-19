@@ -1,9 +1,10 @@
 # Testing Strategy
 
-Date: 2026-12-17. Status: unit/component/integration tests and a mocked Playwright smoke subset
-pass; measured results are recorded in [PROJECT_ROADMAP.md](PROJECT_ROADMAP.md). Axe scans, manual
-a11y checks, responsive checks, the full E2E journey suite and `@live` smoke are still open. Do not
-report new coverage or pass counts until they are measured.
+Date: 2026-12-17. Status: 164 unit/component/integration tests, 34 mocked Playwright tests, axe
+scans, responsive checks and a live 17-step browser run against the Compose stack pass; measured
+results are recorded in [PROJECT_ROADMAP.md](PROJECT_ROADMAP.md). Manual a11y checks, zoom/reflow,
+Firefox/WebKit and a committed `@live` Playwright suite are still open. Do not report new coverage or
+pass counts until they are measured.
 
 ## 1. Goals
 

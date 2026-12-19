@@ -77,9 +77,14 @@ export async function replayDlt(
   return response.data;
 }
 
+/** Rebuild replays the whole transaction-events topic; a live run over 27,083 events took 44 s. */
+export const REBUILD_TIMEOUT_MS = 180_000;
+
 export async function rebuildProjection(): Promise<ProjectionRebuildResponse> {
   const response = await apiClient.post<ProjectionRebuildResponse>(
     ENDPOINTS.admin.rebuildProjection,
+    undefined,
+    { timeout: REBUILD_TIMEOUT_MS },
   );
   return response.data;
 }

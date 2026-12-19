@@ -1,9 +1,9 @@
 # Deployment
 
 Date: 2026-12-17. Status: **implemented locally for M8**; the Docker image, container smoke,
-Compose config, Kubernetes manifests and CI workflow exist. The container was built and checked
-locally (see section 8); full-stack Compose, a Kubernetes cluster run and a GitHub Actions run were
-not verified. Record measured results only after running the commands.
+Compose config, Kubernetes manifests and CI workflow exist. The container and full-stack Compose
+stack were built and checked locally (see section 8); a Kubernetes cluster run and a GitHub Actions
+run were not verified. Record measured results only after running the commands.
 
 ## 1. Build and environment
 
@@ -91,7 +91,8 @@ Nginx variables such as `$uri` are left unchanged. Requirements:
 - Cache hashed assets under `/assets/` with `Cache-Control: public, max-age=31536000, immutable`;
   `index.html` with `Cache-Control: no-cache, no-store, must-revalidate` (or `no-cache`).
 - Security headers (adjust CSP `connect-src` to API origin):
-  - `Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' <API_ORIGIN>; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`
+  - `Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' <API_ORIGIN>; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`
+    (`data:` is needed because Vite inlines one small JetBrains Mono font file as a data URL.)
   - `X-Content-Type-Options: nosniff`
   - `Referrer-Policy: strict-origin-when-cross-origin`
   - `Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()`
@@ -176,15 +177,19 @@ Measured on 2026-12-17 (Docker 29.10.1, Node 22 alpine build image, nginx-unpriv
       `/transactions/<uuid>` returns 200 `text/html`; hashed assets return
       `Cache-Control: public, max-age=31536000, immutable`; CSP, nosniff, Referrer-Policy,
       Permissions-Policy and X-Frame-Options headers present on responses.
-- [ ] Login through deployed frontend origin works against real gateway; preflight succeeds;
-      disallowed origin blocked. (Not run: backend stack was not started.)
-- [ ] Role checks against real backend; backend 403 handled. (Covered with mocked API in unit/E2E
-      tests only.)
-- [x] Session refresh/logout/expired-token behavior covered by component tests with MSW.
-- [ ] Key journeys smoke-tested against local Compose and/or minikube with observed results
-      recorded. (Not run; only `docker compose --profile app config -q` was verified.)
-- [ ] CSP console shows no violations; no external requests except API origin. (Headers were checked
-      with curl; browser console and network tab were not checked against a live API.)
+- [x] Login through deployed frontend origin works against real gateway; allowed-origin preflight
+      returned 200. (Live Compose run, 2026-12-17 UTC.)
+- [ ] Disallowed origin blocked. (Not checked.)
+- [x] Role checks against real backend: operator gets the forbidden page for admin routes and the
+      knowledge page hides upload; admin sees both. (Direct operator API 403 was not rechecked in
+      the browser; backend and mocked tests cover it.)
+- [x] Session refresh/logout: live refresh after a full page reload kept the session; sign-out
+      returned to login. Expired-token behavior is covered by component tests with MSW.
+- [x] Key journeys smoke-tested against local Compose with observed results recorded (17 browser
+      steps passed, see roadmap M7/M8).
+- [x] CSP console shows no violations. (First live run blocked an inlined data-URL font and was
+      fixed with `font-src 'self' data:`; the rerun had 0 console/page errors.)
+- [ ] No external requests except API origin. (Not separately audited from the network log.)
 - [ ] Rollback: previous image tag deploy (not exercised).
 
 ## 9. Known deployment constraints

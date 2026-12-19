@@ -11,7 +11,7 @@ import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
-import { REPLAY_OPTIONS } from '@/features/admin/api';
+import { REBUILD_TIMEOUT_MS, REPLAY_OPTIONS } from '@/features/admin/api';
 import {
   useRebuildProjectionMutation,
   useReplayDltMutation,
@@ -50,7 +50,9 @@ export default function OperationsPage() {
     maxRecords: number | undefined;
   } | null>(null);
 
-  const [rebuildError, setRebuildError] = useState<string | null>(null);
+  const [rebuildError, setRebuildError] = useState<{ message: string; timedOut: boolean } | null>(
+    null,
+  );
   const [rebuildResult, setRebuildResult] = useState<ProjectionRebuildResponse | null>(null);
   const [rebuildConfirm, setRebuildConfirm] = useState(false);
 
@@ -147,11 +149,15 @@ export default function OperationsPage() {
       setRebuildResult(result);
     } catch (error) {
       const apiError = normalizeApiError(error);
-      setRebuildError(
-        apiError.correlationId
-          ? `${apiError.message} (correlation ${apiError.correlationId})`
-          : apiError.message,
-      );
+      const message = apiError.isTimeout
+        ? `The request timed out after ${REBUILD_TIMEOUT_MS / 1000} s. The backend may still finish the rebuild; check the backend logs and rebuild audit before retrying.`
+        : apiError.message;
+      setRebuildError({
+        message: apiError.correlationId
+          ? `${message} (correlation ${apiError.correlationId})`
+          : message,
+        timedOut: apiError.isTimeout,
+      });
     }
     setRebuildConfirm(false);
   }
@@ -342,8 +348,12 @@ export default function OperationsPage() {
             description="Rebuilds internal_transactions from transaction-events. This action is audited."
           >
             {rebuildError ? (
-              <Alert tone="danger" title="Rebuild failed" className="mb-4">
-                {rebuildError}
+              <Alert
+                tone={rebuildError.timedOut ? 'warning' : 'danger'}
+                title={rebuildError.timedOut ? 'Rebuild request timed out' : 'Rebuild failed'}
+                className="mb-4"
+              >
+                {rebuildError.message}
               </Alert>
             ) : null}
             <p className="mb-4 max-w-2xl text-sm text-text-muted">

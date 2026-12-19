@@ -96,7 +96,7 @@ Session handling rules:
 
 Planned Nginx headers (see [DEPLOYMENT.md](DEPLOYMENT.md)); adjust connect-src to the deployed API
 origin and report-only first when verifying:
-- `Content-Security-Policy`: `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' <API_ORIGIN>; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`.
+- `Content-Security-Policy`: `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' <API_ORIGIN>; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`.
   Tailwind/Radix may require inline styles (`style-src 'unsafe-inline'`) due to CSS variables/positioning;
   document that exception. No inline `<script>`; Vite production build emits external module
   scripts. Verify with browser console and CSP violations report at M8; tighten if possible.
@@ -181,8 +181,11 @@ origin correctly.
       correctly; UI hides admin upload/nav for operator. (Covered by component tests and mocked E2E.)
 - [x] CSP, nosniff, frame options, referrer policy, permissions policy present in built container
       responses (checked with curl).
-- [ ] CSP violations checked in browser console against a live API (not run).
+- [x] CSP violations checked in browser console against a live API. The first live run blocked an
+      inlined data-URL font (`font-src 'self'`); the CSP now allows `font-src 'self' data:` and the
+      rerun over 17 steps had 0 console/page errors.
 - [ ] CORS origin configured for deployment; preflight succeeds; disallowed origin blocked.
+      (Allowed-origin preflight returned 200 on local Compose; a disallowed origin was not tested.)
 - [x] Upload type/size validation shows errors; no client-side rendering of uploaded content.
       (Covered by reconciliation/AI component tests; no client-side PDF rendering.)
 - [ ] No external network requests besides API origin (check network tab).

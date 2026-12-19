@@ -5,7 +5,8 @@ the single planning source for frontend work. Update task status only when its D
 is met and checked. M0–M2 are documentation/design phases and were marked Completed for their
 documented deliverables. M3–M8 code and configuration now exist under `frontend/` (and deployment
 files in the repository root); measured results and open items are recorded in each milestone
-section below. All frontend changes are local and uncommitted.
+section below. Frontend code is committed and pushed through `849e8b8`; two E2E fixes from
+2026-12-18 (IST) are local changes not yet committed.
 
 ## Status summary
 
@@ -14,12 +15,12 @@ section below. All frontend changes are local and uncommitted.
 | M0 | Backend analysis and requirements | Completed (documents) | S | Backend code/docs |
 | M1 | Technology selection and architecture | Completed (design + ADRs) | M | M0 |
 | M2 | UI/UX and design system | Completed (specification) | M | M0, M1 |
-| M3 | Frontend foundation | Completed (local, uncommitted; 2026-12-17) | M | M1, M2 |
-| M4 | Authentication and core infrastructure | Completed (local, uncommitted; tested with MSW) | M | M3 |
-| M5 | Core feature implementation | Completed (local, uncommitted; live contract check not run) | L | M4 |
+| M3 | Frontend foundation | Completed (committed `739e8b3`; 2026-12-17) | M | M1, M2 |
+| M4 | Authentication and core infrastructure | Completed (live login, refresh and CORS verified 2026-12-17 UTC) | M | M3 |
+| M5 | Core feature implementation | Completed (live contract check ran 2026-12-17 UTC) | L | M4 |
 | M6 | Advanced features and visualizations | In Progress (charts/dashboard/AI/admin polish done; table refinements partial) | M | M5 |
-| M7 | Testing and quality assurance | In Progress (164 unit/component tests and 34 mocked Playwright checks pass; manual a11y checks, zoom/reflow and Firefox/WebKit not done) | M | M3–M6 (incremental) |
-| M8 | Optimization and production readiness | In Progress (image, container, Compose config, K8s manifests and CI file done; full-stack Compose and cluster smoke not run) | M | M5–M7 |
+| M7 | Testing and quality assurance | In Progress (164 unit/component tests, 34 mocked Playwright checks and 17 live browser steps pass; manual a11y checks, zoom/reflow, Firefox/WebKit and a committed `@live` suite not done) | M | M3–M6 (incremental) |
+| M8 | Optimization and production readiness | In Progress (image, container and full-stack Compose live smoke pass; K8s cluster smoke and CI run not run; E2E fixes are local changes) | M | M5–M7 |
 
 Complexity: S = small, M = medium, L = large. These are planning estimates, not measured
 durations. No calendar dates or velocity are invented.
@@ -146,7 +147,7 @@ M5 pages without new design questions.
 
 ## M3 — Frontend Foundation
 
-**Status:** Completed (2026-12-17) locally; changes are not committed yet.
+**Status:** Completed (2026-12-17); committed as part of `739e8b3`.
 
 **Objective:** Initialize the frontend project and shared infrastructure so features can be built
 consistently.
@@ -213,7 +214,7 @@ reviewable, M4 can implement auth without adding tooling.
 
 ## M4 — Authentication and Core Infrastructure
 
-**Status:** Completed (2026-12-17, local and uncommitted; tested with MSW; live backend login not run).
+**Status:** Completed (2026-12-17; live login, refresh, logout and CORS verified 2026-12-17 UTC against the Compose stack).
 
 **Objective:** Wire the real API gateway auth, API client, role guards, error handling and state
 management.
@@ -264,7 +265,10 @@ through hooks with consistent errors/loading.
 - Covered by tests: login validation and error mapping, bootstrap refresh, single-flight refresh with
   one replay, failed refresh clears session, logout clears state on 503, operator/admin route guards,
   `400/401/403/404/409/429/503` error mapping.
-- Not verified: login and CORS against a running backend gateway (backend stack not started).
+- Live backend check (2026-12-17 UTC, full Compose stack): operator and admin login worked through
+the deployed frontend origin; a full page reload restored the session with the refresh token;
+sign-out returned to login; the operator got the forbidden page for `/admin/operations`. CORS
+preflight from `http://localhost:5173` returned 200 with the expected headers.
 
 **Complexity:** M.
 
@@ -272,7 +276,7 @@ through hooks with consistent errors/loading.
 
 ## M5 — Core Feature Implementation
 
-**Status:** Completed (2026-12-17, local and uncommitted) for all pages and mock-contract tests. The live contract check (FE-M5-13) was not run because the backend stack was not started.
+**Status:** Completed (2026-12-17) for all pages, mock-contract tests and the live contract check (FE-M5-13, run 2026-12-17 UTC against the full Compose stack).
 
 **Objective:** Implement all identified pages and workflows with real API integration, validation
 and feedback.
@@ -333,8 +337,16 @@ pass; live checks done where possible and gaps/remaining work noted; docs/roadma
   a raw multipart parser for test uploads (jsdom FormData is not compatible with the Node parser).
 - Feature tests pass: transactions 9, payments 4, reconciliation 12, AI 9, notifications 4, admin 6,
   dashboard 3 (whole suite 163 tests at the M5 pass; 164 after the M7 review test, 27 files passed).
-- Not verified: FE-M5-13 live contract check; G6 amount format and G17 rebuild status spelling remain
-  unconfirmed against a running backend.
+- FE-M5-13 live contract check (2026-12-17 UTC, Compose stack with all six services): passed via 17
+  browser steps. Observed: login/refresh/logout; transaction create + settlement and event history;
+  refund; payment lookup with attempts; settlement upload, run, batch results and filter; exception
+  assign/resolve/reopen/ignore/reopen; notification list/detail/link; AI investigation (one
+  cold-model degraded fallback at the 20 s budget, then a model answer); deterministic question;
+  knowledge upload + live vector search; admin DLT replay and projection rebuild. G6: REST money
+  fields returned as JSON numbers and displayed with currency (for example `INR 2,500.00`); the
+  backend gap remains. G17: rebuild status returned `COMPLETED`.
+- Not rechecked live in this pass: transaction idempotency replay `200`, payment retry, valid outbox
+  requeue and 429 handling.
 
 **Complexity:** L.
 
@@ -342,7 +354,7 @@ pass; live checks done where possible and gaps/remaining work noted; docs/roadma
 
 ## M6 — Advanced Features and Visualizations
 
-**Status:** In Progress (2026-12-17, local and uncommitted). Dashboard/insights/batch charts, AI answer presentation and admin result panels are implemented and tested. Table refinements FE-M6-04 and FE-M6-06 are partial.
+**Status:** In Progress (2026-12-17). Dashboard/insights/batch charts, AI answer presentation and admin result panels are implemented and tested. Table refinements FE-M6-04 and FE-M6-06 are partial.
 
 **Objective:** Deliver polished dashboard/insights visualizations and advanced interactions on top
 of the core data.
@@ -397,8 +409,9 @@ mobile. Keep charts few and purposeful; test responsive layout.
 
 ## M7 — Testing and Quality Assurance
 
-**Status:** In Progress (2026-12-17, updated after the quality pass). Unit/component tests and 34 mocked Playwright checks pass on desktop and Pixel 7 (feature journeys, axe scans, responsive widths). Manual keyboard/screen-reader checks, zoom/reflow and Firefox/WebKit are not done.
-verifies quality).
+**Status:** In Progress (2026-12-17 UTC, after the live full-stack run). 164 unit/component tests,
+34 mocked Playwright checks and 17 live browser steps pass. Manual keyboard/screen-reader checks,
+zoom/reflow, Firefox/WebKit and a committed `@live` Playwright suite are not done.
 
 **Objective:** Complete automated and manual quality gates: unit/component/integration/E2E,
 accessibility, responsive, cross-browser smoke and failure-path coverage.
@@ -477,11 +490,27 @@ documented with owner/backend gap; no known critical UX/security bug.
      strings such as `9007199254740993.99` (previously it converted the string to a Number first).
   5. Clicks on links, buttons or form controls inside a clickable `DataTable` row no longer also
      trigger the row action, so Copy and exception links keep their own action. Covered by a unit test.
-- Re-run after the review fixes: typecheck, lint, format:check passed; `test:coverage` 27 files,
-  164 tests passed with statements 89.66%, branches 80.28%, functions 90.4%, lines 90.49%;
-  `npx playwright test` 34 passed in 50.7 s; `npm run build` passed in 6.87 s.
+- Live full-stack browser run (2026-12-17 UTC, Compose stack with all six services, PostgreSQL,
+  Kafka, Redis, frontend and Ollama; temporary Playwright script): gateway smoke passed and 17/17
+  browser steps passed with 0 console or page errors (7 aborted GET requests from route changes were
+  also observed). Steps: operator login; refresh after reload; transaction create + settlement;
+  refund; payment lookup + attempt; settlement upload + run; batch filter + exception; exception
+  assign/resolve/reopen/ignore/reopen; AI investigation; insights window + table alternative;
+  notification list/detail/link; deterministic question + operator guards; admin login; knowledge
+  upload + live vector search; DLT replay; projection rebuild; admin sign-out. Two AI investigation
+  runs were observed: one cold-model run returned the fact-only `Degraded fallback` at the 20 s
+  budget with `README.md` as source; the next run returned a `Model answer`.
+- Defects found live and fixed after the review pass:
+  1. Nginx CSP `font-src 'self'` blocked an inlined data-URL JetBrains Mono font in the browser
+     console. Fixed to `font-src 'self' data:`; the rerun had no CSP violations.
+  2. Projection rebuild over 27,083 events took 44 s on the backend, but the frontend used the
+     15 s default timeout and showed `Rebuild failed` while the backend audit said `COMPLETED`.
+     Fixed with a 180 s timeout (`REBUILD_TIMEOUT_MS`) and a timeout-specific warning that the
+     backend may still finish; the live rerun over 27,097 events showed `COMPLETED`, 0 failed.
+- Checks after the E2E fixes: format:check, typecheck and lint passed; 164 tests passed; `npm run
+  build` passed in 7.42 s; frontend and gateway Docker images were rebuilt from current source.
 - Not done: manual keyboard/screen-reader audit; zoom/reflow (200%) and reduced-motion checks;
-  Firefox/WebKit; `@live` E2E against a running backend; a browser 429 cooldown journey (covered only
+  Firefox/WebKit; a committed `@live` Playwright suite; a browser 429 cooldown journey (covered only
   by component tests).
 
 **Complexity:** M.
@@ -490,7 +519,7 @@ documented with owner/backend gap; no known critical UX/security bug.
 
 ## M8 — Optimization and Production Readiness
 
-**Status:** In Progress (2026-12-17). Docker image, container smoke, Compose config, Kubernetes manifests, CI workflow and docs are in place. Full-stack Compose smoke and Kubernetes cluster smoke were not run.
+**Status:** In Progress (2026-12-17 UTC). Docker image, container smoke, Compose config, Kubernetes manifests, CI workflow and docs are in place. Full-stack Compose smoke and live browser run passed; Kubernetes cluster smoke and CI run were not run. E2E fixes are local changes.
 
 **Objective:** Prepare the frontend for reliable delivery: performance checks, security headers,
 Docker image, Compose/Kubernetes integration, CI and documentation.
@@ -555,17 +584,20 @@ unverified item clearly listed.
   Referrer-Policy, Permissions-Policy, X-Frame-Options and `Cache-Control: no-cache, no-store,
   must-revalidate`; deep link `/transactions/<uuid>` returned 200 `text/html`; a hashed asset returned
   200 with `Cache-Control: public, max-age=31536000, immutable`.
-- `docker compose --profile app config -q` passed and lists the `frontend` service. Full Compose
-  stack (frontend + gateway + backend) was not started.
+- Full Compose stack (frontend + gateway + five backend services + PostgreSQL + Kafka + Redis +
+  Ollama) started; all six service readiness endpoints returned 200. Gateway API smoke passed
+  (`TXN-CBFFD9DE6DFC49ED` settled `SUCCESS`). CORS preflight from `http://localhost:5173` returned
+  200. The 17-step live browser run passed (details in M7); the stale gateway image was rebuilt
+  from the latest source because its CORS commit was newer than the local image.
 - Kubernetes: `infrastructure/kubernetes/frontend.yaml` (Deployment, Service, Ingress) and
   `CORS_ALLOWED_ORIGINS` in `configmap.yaml` were added; not applied to a cluster (no cluster smoke).
 - CI: `.github/workflows/frontend.yml` was added; it has not run on GitHub Actions yet.
-- Image rebuilt from the latest code and container smoke rerun after the review pass: `GET /healthz`
-  200 `ok` with all security headers, `GET /` 200 HTML, deep link 200 HTML, hashed asset 200 with
-  `Cache-Control: public, max-age=31536000, immutable`, missing asset 404, container user
-  `uid=101(nginx)`.
-- Not verified: CSP in a real browser console against a live API, full-stack Compose login/API flow,
-  minikube deployment and ingress TLS, CI run.
+- Frontend image rebuilt after the E2E fixes (`font-src 'self' data:` in CSP; admin rebuild timeout)
+  and used for the final live run; `/healthz` returned 200 `ok` and the CSP header included
+  `font-src 'self' data:`. Container smoke checks stayed green (root 200, deep link 200, hashed
+  asset immutable cache, missing asset 404, `uid=101(nginx)`).
+- Not verified: minikube deployment and ingress TLS, GitHub Actions frontend workflow run, a
+  disallowed CORS origin, and separate network-log audit of external requests.
 
 **Complexity:** M.
 
@@ -612,10 +644,10 @@ others are Not Started unless marked Blocked (external backend gap).
 | Task ID | Description | Priority | Status | Dependencies |
 |---|---|---|---|---|
 | FE-M3-01 | Initialize Vite React TS project, strict tsconfig, scripts, `.env.example`, `.gitignore` | Critical | Completed | FE-M1-05 |
-| FE-M3-02 | Verify and install pinned dependencies (React 19, Router 7, TanStack Query/Table, Axios, RHF/Zod, Tailwind 4, Radix/shadcn, Recharts, sonner, Lucide) | Critical | Completed (lockfile generated, uncommitted) | FE-M3-01 |
+| FE-M3-02 | Verify and install pinned dependencies (React 19, Router 7, TanStack Query/Table, Axios, RHF/Zod, Tailwind 4, Radix/shadcn, Recharts, sonner, Lucide) | Critical | Completed (lockfile committed) | FE-M3-01 |
 | FE-M3-03 | Configure ESLint 9 flat config, Prettier, jsx-a11y, editor config | High | Completed | FE-M3-01 |
 | FE-M3-04 | Configure Vitest + jsdom + RTL setup, render helper, MSW server/base handlers | High | Completed | FE-M3-02 |
-| FE-M3-05 | Configure Playwright config and E2E folder skeleton | Medium | Completed (config/spec only; not run) | FE-M3-02 |
+| FE-M3-05 | Configure Playwright config and E2E folder skeleton | Medium | Completed (config + mocked Playwright suite run) | FE-M3-02 |
 | FE-M3-06 | Implement app bootstrap, providers (QueryClient/theme/toaster), router skeleton, error boundary | Critical | Completed | FE-M3-02 |
 | FE-M3-07 | Implement AuthLayout and AppLayout shell (sidebar/header/footer, mobile drawer, skip link, breadcrumbs) | Critical | Completed | FE-M3-06 |
 | FE-M3-08 | Implement design tokens/styles light+dark and theme store/toggle | High | Completed | FE-M3-06 |
@@ -655,7 +687,7 @@ others are Not Started unless marked Blocked (external backend gap).
 | FE-M5-10 | Exception detail page (facts card, assign/unassign, resolve, ignore, reopen dialogs, 409 refetch) | Critical | Completed | FE-M5-06 |
 | FE-M5-11 | AI API/hooks/types/schemas + InvestigationPanel on exception detail (degraded/cached, timeout, plain text, sources) | Critical | Completed | FE-M5-10 |
 | FE-M5-12 | AI Assistant page (preset/free questions, days, deterministic answer + insights) + knowledge search | High | Completed | FE-M5-06, FE-M5-11 |
-| FE-M5-13 | Live contract check against local backend/minikube for all endpoints; resolve G6 amount format and G17 rebuild status; record observed results | High | Not Started | FE-M5-02..FE-M5-12 |
+| FE-M5-13 | Live contract check against local backend/minikube for all endpoints; resolve G6 amount format and G17 rebuild status; record observed results | High | Completed (live check 2026-12-17 UTC; G6 backend gap remains, G17 returned COMPLETED) | FE-M5-02..FE-M5-12 |
 | FE-M5-14 | Notifications list/detail (filters, pagination, read-only, plain text, links) | Medium | Completed | FE-M4-10 |
 | FE-M5-15 | AI Knowledge page (search for O/A; upload for ADMIN: PDF/text, roles, 2MB, 409/400 handling) | High | Completed | FE-M5-12 |
 | FE-M5-16 | Admin operations page (outbox requeue owner mapping, DLT replay all four consumer mappings, rebuild, confirm dialogs, result panels) | High | Completed | FE-M4-07 |
@@ -682,12 +714,12 @@ others are Not Started unless marked Blocked (external backend gap).
 |---|---|---|---|---|
 | FE-M7-01 | Close unit/component test gaps; meet coverage targets; enforce thresholds in CI config | High | Completed | FE-M5-19, FE-M6-08 |
 | FE-M7-02 | Ensure MSW contract fixture coverage for every endpoint and Zod fixture validation tests | High | Completed | FE-M5-13 |
-| FE-M7-03 | Playwright E2E priority journey suite (auth/roles, transactions, reconciliation, AI degraded, notifications, admin, 429/503) | High | Completed (mocked journeys; @live not run) | FE-M5-19 |
-| FE-M7-04 | Playwright `@live` smoke suite against local backend accounts env; document how to run | Medium | Not Started | FE-M5-13 |
+| FE-M7-03 | Playwright E2E priority journey suite (auth/roles, transactions, reconciliation, AI degraded, notifications, admin, 429/503) | High | Completed (34 mocked tests pass; live browser flow covered by a temporary script) | FE-M5-19 |
+| FE-M7-04 | Playwright `@live` smoke suite against local backend accounts env; document how to run | Medium | Not Started (live stack check ran with a temporary script; no committed `@live` spec yet) | FE-M5-13 |
 | FE-M7-05 | Automated axe scans on routes/states; fix serious/critical issues; manual keyboard/focus/screen-reader checks | High | In Progress (axe pass clean; manual checks not done) | FE-M5-18 |
 | FE-M7-06 | Responsive checks 375/768/1024/1280 + zoom/reflow + motion preference fixes | High | In Progress (4 widths pass; zoom/reflow and motion preference not checked) | FE-M5-18 |
 | FE-M7-07 | Cross-browser smoke (Chromium required; Firefox/WebKit optional) | Low | In Progress (Chromium desktop + Pixel 7 pass; Firefox/WebKit not run) | FE-M7-03 |
-| FE-M7-08 | Full verification run; record actual measured test/coverage/axe/build results; fix or document defects | High | In Progress | FE-M7-01..FE-M7-07 |
+| FE-M7-08 | Full verification run; record actual measured test/coverage/axe/build results; fix or document defects | High | Completed (live run recorded; two defects fixed; manual/cross-browser items remain in FE-M7-05..07) | FE-M7-01..FE-M7-07 |
 
 ### M8 — Optimization and production readiness
 
@@ -697,7 +729,7 @@ others are Not Started unless marked Blocked (external backend gap).
 | FE-M8-02 | Security review against SECURITY.md checklist; dependency audit; CSP/header verification; no-secret scan | High | Completed | FE-M7-08 |
 | FE-M8-03 | Create Dockerfile (Node 22 build -> nginx-unprivileged) and nginx.conf (SPA fallback, healthz, caching, security headers); .dockerignore | High | Completed | FE-M8-02 |
 | FE-M8-04 | Build/run container locally; verify non-root, `/healthz`, deep-link refresh, headers, CSP; record results | High | Completed | FE-M8-03 |
-| FE-M8-05 | Add Compose `frontend` service and verify against local Compose backend (port 5173, CORS origin) | Medium | In Progress | FE-M8-04 |
+| FE-M8-05 | Add Compose `frontend` service and verify against local Compose backend (port 5173, CORS origin) | Medium | Completed (live 17-step browser run through gateway; CORS preflight 200) | FE-M8-04 |
 | FE-M8-06 | Add Kubernetes Deployment/Service/Ingress/probes/resources; set gateway CORS_ALLOWED_ORIGINS; verify on minikube if available | Medium | In Progress | FE-M8-04 |
 | FE-M8-07 | Add `.github/workflows/frontend.yml` (typecheck/lint/test/build; optional E2E/Docker steps) | Medium | Completed | FE-M7-08, FE-M8-03 |
 | FE-M8-08 | Update README/docs/release notes/roadmap with verified statuses and known limitations; no unverified claims | Medium | Completed | FE-M8-04..FE-M8-07 |
@@ -710,7 +742,7 @@ others are Not Started unless marked Blocked (external backend gap).
 | BE-GAP-02 | Request payment lookup/list (`GET /payments?transactionId=`) and/or `paymentId` in transaction response/events | Medium | Blocked (needs backend) | FE-M0-04 |
 | BE-GAP-03 | Request settlement batch list and knowledge document/investigation/audit list endpoints | Low | Blocked (needs backend) | FE-M0-04 |
 | BE-GAP-04 | Resolve REST money precision: accept/emit decimal strings or document safe range; fix API docs on cancel/assignment/PDF/webhook roles | Medium | Blocked (needs backend) | FE-M0-04 |
-| BE-GAP-05 | Confirm exact projection rebuild status enum and verify `QuestionRequest.days` validation note | Low | Not Started | FE-M5-13 |
+| BE-GAP-05 | Confirm exact projection rebuild status enum and verify `QuestionRequest.days` validation note | Low | In Progress (live rebuild returned `COMPLETED`; `days` validation note not rechecked) | FE-M5-13 |
 
 ## Sequencing notes
 
